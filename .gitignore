@@ -8,3 +8,10 @@ wheels/
 
 # Virtual environments
 .venv
+
+# IDE
+.idea
+
+# Workspace sandbox (generated artifacts)
+workspace/*
+!workspace/.gitkeep

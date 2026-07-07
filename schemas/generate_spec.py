@@ -1,0 +1,33 @@
+from __future__ import annotations
+
+from pydantic import BaseModel
+
+
+class BuildRequest(BaseModel):
+    content_path: str
+    out_path: str
+    title: str
+    subtitle: str | None = None
+    theme: str = "light"
+    preview: bool = False
+
+
+class BuildResponse(BaseModel):
+    success: bool
+    pdf_path: str | None = None
+    pages: int = 0
+    previews: list[str] = []
+    warnings: list[str] = []
+    errors: list[str] = []
+
+
+class Issue(BaseModel):
+    kind: str
+    page: int
+    severity: str
+    detail: str
+
+
+class ValidateResponse(BaseModel):
+    success: bool
+    issues: list[Issue] = []

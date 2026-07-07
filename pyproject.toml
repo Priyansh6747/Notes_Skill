@@ -1,7 +1,17 @@
 [project]
 name = "pdf-skill"
 version = "0.1.0"
-description = "Add your description here"
+description = "PDF notes generation skill for OpenClaw agents — produces polished, study-ready PDFs from notes-as-code"
 readme = "README.md"
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "reportlab>=4.0",
+    "pdfplumber>=0.10",
+    "pypdf>=4.0",
+    "pdf2image>=1.17",
+    "matplotlib>=3.8",
+    "pydantic>=2.0",
+]
+
+[project.scripts]
+pdf-skill = "main:main"

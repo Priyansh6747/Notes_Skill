@@ -1,0 +1,462 @@
+"""notes_kit.py — Predefined rendering toolkit for PDF notes generation.
+
+All helpers take `story` as first arg and mutate it in place.
+Agent code should call these via `kit.add_*(story, ...)` — never import reportlab directly.
+
+Usage:
+    from notes_kit import *
+    kit = NotesKit()
+    # then in content.py:  kit.add_heading(story, "Title", level=1)
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Callable
+
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.units import mm, inch
+from reportlab.lib import colors
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_JUSTIFY
+from reportlab.platypus import (
+    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
+    HRFlowable, ListFlowable, ListItem, PageBreak, Image, KeepTogether,
+    Frame, PageTemplate, BaseDocTemplate,
+)
+from reportlab.pdfgen import canvas
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+
+# ---------------------------------------------------------------------------
+# 1. Font registration (Base14 default; optional custom fonts via env var)
+# ---------------------------------------------------------------------------
+
+_FONT_DIR = os.environ.get("PDF_SKILL_FONTS_DIR", "")
+
+if _FONT_DIR:
+    _inter_path = os.path.join(_FONT_DIR, "Inter-Regular.ttf")
+    _inter_bold_path = os.path.join(_FONT_DIR, "Inter-Bold.ttf")
+    _mono_path = os.path.join(_FONT_DIR, "JetBrainsMono-Regular.ttf")
+    if os.path.isfile(_inter_path):
+        pdfmetrics.registerFont(TTFont("Inter", _inter_path))
+    if os.path.isfile(_inter_bold_path):
+        pdfmetrics.registerFont(TTFont("Inter-Bold", _inter_bold_path))
+    if os.path.isfile(_mono_path):
+        pdfmetrics.registerFont(TTFont("JetBrainsMono", _mono_path))
+
+# Use custom fonts if registered, else fall back to Base14
+BODY_FONT = "Helvetica"
+BODY_FONT_BOLD = "Helvetica-Bold"
+MONO_FONT = "Courier"
+
+try:
+    from reportlab.pdfbase.pdfmetrics import getFont
+    getFont("Inter")
+    BODY_FONT = "Inter"
+except Exception:
+    pass
+
+try:
+    from reportlab.pdfbase.pdfmetrics import getFont
+    getFont("Inter-Bold")
+    BODY_FONT_BOLD = "Inter-Bold"
+except Exception:
+    pass
+
+try:
+    from reportlab.pdfbase.pdfmetrics import getFont
+    getFont("JetBrainsMono")
+    MONO_FONT = "JetBrainsMono"
+except Exception:
+    pass
+
+# ---------------------------------------------------------------------------
+# 2. Design tokens
+# ---------------------------------------------------------------------------
+
+INK = colors.HexColor("#1A1A1A")
+HEADING = colors.HexColor("#0F172A")
+ACCENT = colors.HexColor("#2563EB")
+ACCENT_2 = colors.HexColor("#FF8A3D")
+MUTED = colors.HexColor("#64748B")
+CODE_BG = colors.HexColor("#0F172A")
+CODE_TEXT = colors.HexColor("#E2E8F0")
+TABLE_HEAD = colors.HexColor("#1E293B")
+ROW_ALT = colors.HexColor("#F1F5F9")
+BORDER = colors.HexColor("#CBD5E1")
+
+CALLOUT_COLORS: dict[str, tuple[colors.HexColor, colors.HexColor]] = {
+    "info":      (colors.HexColor("#EFF6FF"), colors.HexColor("#2563EB")),
+    "tip":       (colors.HexColor("#ECFDF5"), colors.HexColor("#059669")),
+    "warning":   (colors.HexColor("#FFFBEB"), colors.HexColor("#D97706")),
+    "important": (colors.HexColor("#FEF2F2"), colors.HexColor("#DC2626")),
+}
+
+PAGE_SIZE = A4
+MARGIN = 20 * mm
+
+# ---------------------------------------------------------------------------
+# 3. Paragraph style sheet
+# ---------------------------------------------------------------------------
+
+
+def build_styles() -> dict[str, ParagraphStyle]:
+    styles = getSampleStyleSheet()
+
+    # Remove conflicting built-in styles if present
+    for name in ("Code", "Body", "Heading1", "Heading2", "Heading3"):
+        if name in styles.byName:
+            del styles.byName[name]
+            styles.byAlias.pop(name.lower(), None)
+
+    styles.add(ParagraphStyle(
+        name="NotesTitle", fontName=BODY_FONT_BOLD, fontSize=26,
+        textColor=HEADING, spaceAfter=4, leading=30,
+    ))
+    styles.add(ParagraphStyle(
+        name="NotesSubtitle", fontName=BODY_FONT, fontSize=12,
+        textColor=MUTED, spaceAfter=18, leading=16,
+    ))
+    styles.add(ParagraphStyle(
+        name="H1", fontName=BODY_FONT_BOLD, fontSize=18,
+        textColor=HEADING, spaceBefore=18, spaceAfter=8, leading=22,
+        borderPadding=0,
+    ))
+    styles.add(ParagraphStyle(
+        name="H2", fontName=BODY_FONT_BOLD, fontSize=14,
+        textColor=ACCENT, spaceBefore=14, spaceAfter=6, leading=18,
+    ))
+    styles.add(ParagraphStyle(
+        name="H3", fontName=BODY_FONT_BOLD, fontSize=11.5,
+        textColor=HEADING, spaceBefore=10, spaceAfter=4, leading=15,
+    ))
+    styles.add(ParagraphStyle(
+        name="Body", fontName=BODY_FONT, fontSize=10.5,
+        textColor=INK, leading=15, spaceAfter=8, alignment=TA_JUSTIFY,
+    ))
+    styles.add(ParagraphStyle(
+        name="BulletText", fontName=BODY_FONT, fontSize=10.5,
+        textColor=INK, leading=14.5, spaceAfter=3,
+    ))
+    styles.add(ParagraphStyle(
+        name="Code", fontName=MONO_FONT, fontSize=9,
+        textColor=CODE_TEXT, leading=13, backColor=None,
+    ))
+    styles.add(ParagraphStyle(
+        name="Caption", fontName=BODY_FONT, fontSize=8.5,
+        textColor=MUTED, leading=11, alignment=TA_CENTER, spaceBefore=2,
+    ))
+    styles.add(ParagraphStyle(
+        name="CalloutTitle", fontName=BODY_FONT_BOLD, fontSize=10,
+        leading=13, spaceAfter=2,
+    ))
+    styles.add(ParagraphStyle(
+        name="CalloutBody", fontName=BODY_FONT, fontSize=9.5,
+        textColor=INK, leading=13.5,
+    ))
+    styles.add(ParagraphStyle(
+        name="Quote", fontName="Helvetica-Oblique", fontSize=10.5,
+        textColor=MUTED, leading=15, leftIndent=14, spaceAfter=8,
+    ))
+    return styles
+
+
+STYLES = build_styles()
+
+# ---------------------------------------------------------------------------
+# 4. Footer canvas (page numbers + running title)
+# ---------------------------------------------------------------------------
+
+
+class NotesCanvas(canvas.Canvas):
+    """Adds page numbers + a running footer to every page."""
+
+    def __init__(self, *args, doc_title: str = "Notes", **kwargs):
+        super().__init__(*args, **kwargs)
+        self._saved_states: list[dict] = []
+        self.doc_title = doc_title
+
+    def showPage(self):
+        self._saved_states.append(dict(self.__dict__))
+        super().showPage()
+
+    def save(self):
+        total = len(self._saved_states)
+        for i, state in enumerate(self._saved_states):
+            self.__dict__.update(state)
+            self._draw_footer(i + 1, total)
+            super().showPage()
+        super().save()
+
+    def _draw_footer(self, page_num: int, total_pages: int):
+        self.setFont(BODY_FONT, 8)
+        self.setFillColor(MUTED)
+        self.drawString(MARGIN, 12 * mm, self.doc_title)
+        self.drawRightString(
+            PAGE_SIZE[0] - MARGIN, 12 * mm, f"Page {page_num} of {total_pages}"
+        )
+        self.setStrokeColor(BORDER)
+        self.line(MARGIN, 16 * mm, PAGE_SIZE[0] - MARGIN, 16 * mm)
+
+
+# ---------------------------------------------------------------------------
+# 5. Helper functions (all mutate `story` in place)
+# ---------------------------------------------------------------------------
+
+
+def add_title_block(story: list, title: str, subtitle: str | None = None):
+    """Append a title block with optional subtitle and a rule."""
+    story.append(Paragraph(title, STYLES["NotesTitle"]))
+    if subtitle:
+        story.append(Paragraph(subtitle, STYLES["NotesSubtitle"]))
+    story.append(HRFlowable(width="100%", thickness=1.2, color=ACCENT, spaceAfter=14))
+
+
+def add_heading(story: list, text: str, level: int = 1):
+    """Append H1 / H2 / H3 heading. H1 gets a thin rule under it."""
+    style = {1: "H1", 2: "H2", 3: "H3"}.get(level, "H1")
+    story.append(Paragraph(str(text), STYLES[style]))
+    if level == 1:
+        story.append(HRFlowable(width="100%", thickness=0.6, color=BORDER, spaceAfter=6))
+
+
+def add_paragraph(story: list, text: str):
+    """Append a justified body paragraph. Supports inline XML tags."""
+    story.append(Paragraph(str(text), STYLES["Body"]))
+
+
+def add_bullets(story: list, items: list[str], bullet_char: str = "\u2022"):
+    """Append a bulleted list."""
+    flowables = [
+        ListItem(Paragraph(str(item), STYLES["BulletText"]), spaceAfter=3)
+        for item in items
+    ]
+    story.append(ListFlowable(
+        flowables, bulletType="bullet", bulletChar=bullet_char,
+        leftIndent=16, bulletFontSize=8, bulletColor=ACCENT,
+    ))
+    story.append(Spacer(1, 6))
+
+
+def add_numbered_list(story: list, items: list[str]):
+    """Append a numbered list."""
+    flowables = [
+        ListItem(Paragraph(str(item), STYLES["BulletText"]), spaceAfter=3)
+        for item in items
+    ]
+    story.append(ListFlowable(
+        flowables, bulletType="1", leftIndent=16,
+        bulletFontSize=9.5, bulletColor=ACCENT,
+    ))
+    story.append(Spacer(1, 6))
+
+
+def add_code(story: list, code: str, language: str | None = None):
+    """Append a dark-background code block with optional language label."""
+    rows = code.strip("\n").split("\n")
+    escaped = [
+        ln.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        for ln in rows
+    ]
+    body = "<br/>".join(escaped) or "&nbsp;"
+    table = Table(
+        [[Paragraph(body, STYLES["Code"])]],
+        colWidths=[PAGE_SIZE[0] - 2 * MARGIN],
+    )
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), CODE_BG),
+        ("LEFTPADDING", (0, 0), (-1, -1), 10),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+        ("TOPPADDING", (0, 0), (-1, -1), 8),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+        ("ROUNDEDCORNERS", [4, 4, 4, 4]),
+    ]))
+    if language:
+        story.append(Paragraph(language.upper(), ParagraphStyle(
+            name="LangTag", fontName=BODY_FONT_BOLD, fontSize=7.5,
+            textColor=MUTED, spaceAfter=2,
+        )))
+    story.append(table)
+    story.append(Spacer(1, 8))
+
+
+def add_callout(story: list, text: str, kind: str = "info", title: str | None = None):
+    """Append a colored callout/note box (info, tip, warning, important)."""
+    bg, border = CALLOUT_COLORS.get(kind, CALLOUT_COLORS["info"])
+    default_titles = {
+        "info": "Note", "tip": "Tip", "warning": "Warning", "important": "Important"
+    }
+    title = title or default_titles.get(kind, "Note")
+
+    title_style = ParagraphStyle(
+        "CalloutTitleColored", parent=STYLES["CalloutTitle"], textColor=border,
+    )
+    content = [
+        Paragraph(title, title_style),
+        Paragraph(str(text), STYLES["CalloutBody"]),
+    ]
+    table = Table([[content]], colWidths=[PAGE_SIZE[0] - 2 * MARGIN])
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), bg),
+        ("BOX", (0, 0), (-1, -1), 1, border),
+        ("LEFTPADDING", (0, 0), (-1, -1), 10),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+        ("TOPPADDING", (0, 0), (-1, -1), 8),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+    ]))
+    story.append(table)
+    story.append(Spacer(1, 8))
+
+
+def add_table(story: list, headers: list[str], rows: list[list[str]], col_widths: list | None = None):
+    """Append a table with header row + zebra striping."""
+    data = [[Paragraph(f"<b>{h}</b>", ParagraphStyle(
+        "TH", fontName=BODY_FONT_BOLD, fontSize=9.5, textColor=colors.white))
+        for h in headers]]
+    for row in rows:
+        data.append([Paragraph(str(c), STYLES["BulletText"]) for c in row])
+
+    table = Table(data, colWidths=col_widths, repeatRows=1)
+    style = [
+        ("BACKGROUND", (0, 0), (-1, 0), TABLE_HEAD),
+        ("GRID", (0, 0), (-1, -1), 0.5, BORDER),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+    ]
+    for i in range(1, len(data)):
+        if i % 2 == 0:
+            style.append(("BACKGROUND", (0, i), (-1, i), ROW_ALT))
+    table.setStyle(TableStyle(style))
+    story.append(table)
+    story.append(Spacer(1, 10))
+
+
+def add_divider(story: list):
+    """Append a thin horizontal hairline."""
+    story.append(Spacer(1, 4))
+    story.append(HRFlowable(width="100%", thickness=0.5, color=BORDER))
+    story.append(Spacer(1, 8))
+
+
+def add_space(story: list, height: float = 8):
+    """Append blank vertical space (in points)."""
+    story.append(Spacer(1, height))
+
+
+def add_page_break(story: list):
+    """Force the next content onto a new page."""
+    story.append(PageBreak())
+
+
+def add_quote(story: list, text: str, attribution: str | None = None):
+    """Append a styled blockquote, optionally with attribution."""
+    txt = text if not attribution else f'{text} <i>\u2014 {attribution}</i>'
+    story.append(Paragraph(txt, STYLES["Quote"]))
+
+
+def add_image(story: list, path: str, width: float | None = None, caption: str | None = None):
+    """Append an image with optional fixed width and caption. Graceful on missing file."""
+    if not os.path.isfile(path):
+        # Red-bordered placeholder for missing image
+        placeholder_style = ParagraphStyle(
+            "MissingImage", fontName=BODY_FONT, fontSize=9,
+            textColor=colors.HexColor("#DC2626"), alignment=TA_CENTER,
+        )
+        story.append(Paragraph(f"[missing image: {path}]", placeholder_style))
+        story.append(Spacer(1, 8))
+        return
+
+    img = Image(path)
+    if width:
+        ratio = width / img.imageWidth
+        img.drawWidth = width
+        img.drawHeight = img.imageHeight * ratio
+    story.append(img)
+    if caption:
+        story.append(Paragraph(caption, STYLES["Caption"]))
+    story.append(Spacer(1, 8))
+
+
+def add_keep_together(story: list, *flowable_builders: Callable[[list], None]):
+    """Wrap multiple flowable builders into a KeepTogether block to prevent page splits."""
+    temp: list = []
+    for build in flowable_builders:
+        build(temp)
+    story.append(KeepTogether(temp))
+
+
+def render_latex_to_png(expr: str, path: str, fontsize: int = 16):
+    """Render a LaTeX expression to a PNG file via matplotlib (lazy import)."""
+    try:
+        import matplotlib.pyplot as plt
+    except ImportError as e:
+        raise RuntimeError(
+            "matplotlib is required for render_latex_to_png. "
+            "Install it with: uv add matplotlib"
+        ) from e
+
+    fig = plt.figure(figsize=(0.01, 0.01))
+    fig.text(0, 0, f"${expr}$", fontsize=fontsize)
+    fig.savefig(path, dpi=300, bbox_inches="tight", transparent=True, pad_inches=0.05)
+    plt.close(fig)
+
+
+# ---------------------------------------------------------------------------
+# 6. Top-level assembly
+# ---------------------------------------------------------------------------
+
+
+def generate_notes_pdf(
+    output_path: str,
+    title: str,
+    subtitle: str | None,
+    build_content_fn: Callable[[list], None],
+    theme: str = "light",
+):
+    """Build a complete PDF from a content-builder function."""
+    doc = SimpleDocTemplate(
+        output_path, pagesize=PAGE_SIZE,
+        leftMargin=MARGIN, rightMargin=MARGIN,
+        topMargin=MARGIN, bottomMargin=MARGIN + 8 * mm,
+        title=title,
+    )
+
+    story: list = []
+    add_title_block(story, title, subtitle)
+    build_content_fn(story)
+
+    doc.build(
+        story,
+        canvasmaker=lambda *a, **kw: NotesCanvas(*a, doc_title=title, **kw),
+    )
+
+
+# ---------------------------------------------------------------------------
+# 7. Export everything
+# ---------------------------------------------------------------------------
+
+__all__ = [
+    # Design tokens
+    "INK", "HEADING", "ACCENT", "ACCENT_2", "MUTED",
+    "CODE_BG", "CODE_TEXT", "TABLE_HEAD", "ROW_ALT", "BORDER",
+    "CALLOUT_COLORS", "PAGE_SIZE", "MARGIN",
+    # Font names
+    "BODY_FONT", "BODY_FONT_BOLD", "MONO_FONT",
+    # Styles
+    "STYLES", "build_styles",
+    # Canvas
+    "NotesCanvas",
+    # Helpers
+    "add_title_block", "add_heading", "add_paragraph",
+    "add_bullets", "add_numbered_list", "add_code",
+    "add_callout", "add_table", "add_divider",
+    "add_space", "add_page_break", "add_quote",
+    "add_image", "add_keep_together",
+    # Extensions
+    "render_latex_to_png",
+    # Assembly
+    "generate_notes_pdf",
+]
