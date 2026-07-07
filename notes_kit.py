@@ -193,7 +193,7 @@ class NotesCanvas(canvas.Canvas):
 
     def showPage(self):
         self._saved_states.append(dict(self.__dict__))
-        super().showPage()
+        self._startPage()
 
     def save(self):
         total = len(self._saved_states)

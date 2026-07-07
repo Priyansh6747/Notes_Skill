@@ -155,15 +155,18 @@ def _embed_asset(story: list, asset_path: str, width: float | None = None,
                  caption: str | None = None, default_width: float | None = None):
     """Embed a rendered asset PNG into the story via notes_kit.add_image.
 
-    Width resolution (so the image never overflows the content frame):
+    Width/height resolution (so the image never overflows the content frame):
       1. Explicit `width` argument (always honored, but capped to frame width).
       2. `default_width` (used for charts/diagrams so high-DPI PNGs don't
          render at natural pixel size).
       3. Natural image width, capped to the frame width (used for math,
          so small formulas stay small but large ones never overflow).
+      4. After width is resolved, if the resulting height exceeds the max
+         content height (~680pt on A4), the width is scaled down proportionally.
     """
     from notes_kit import add_image
     frame_w = _CHART_DEFAULT_W  # content-frame width on A4 with 20mm margins
+    max_h = 680  # max content height in points (A4 height minus margins minus footer)
     if width is not None:
         eff = min(width, frame_w)
     elif default_width is not None:
@@ -177,6 +180,18 @@ def _embed_asset(story: list, asset_path: str, width: float | None = None,
         except Exception:
             natural = frame_w
         eff = min(natural, frame_w)
+    # Height cap: if the image at `eff` width would exceed max_h, scale down
+    try:
+        from PIL import Image as _PILImage
+        with _PILImage.open(asset_path) as im:
+            img_w, img_h = im.size
+        if img_w > 0:
+            ratio = eff / img_w
+            rendered_h = img_h * ratio
+            if rendered_h > max_h:
+                eff = eff * (max_h / rendered_h)
+    except Exception:
+        pass
     add_image(story, asset_path, width=eff, caption=caption)
 
 
@@ -673,6 +688,9 @@ def _build_dot_graph(edges: list[tuple[str, str, str]],
     lines = [f'{digraph} G {{']
     lines.append(f'  rankdir={rankdir};')
     lines.append('  bgcolor="transparent";')
+    lines.append('  dpi="150";')
+    lines.append('  size="7.5,10";')
+    lines.append('  ratio="compress";')
     lines.append(f'  node [shape={node_shape} style="{node_style}" fillcolor="{node_fill}" color="{node_edge}" fontname="Helvetica" fontsize=10];')
     lines.append(f'  edge [color="{edge_color}" fontname="Helvetica" fontsize=9];')
 
@@ -745,6 +763,9 @@ def add_flowchart(story: list, edges: list,
     lines = ['digraph G {']
     lines.append(f'  rankdir={rankdir};')
     lines.append('  bgcolor="transparent";')
+    lines.append('  dpi="150";')
+    lines.append('  size="7.5,10";')
+    lines.append('  ratio="compress";')
     lines.append('  node [style="rounded,filled" fillcolor="#EFF6FF" color="#2563EB" fontname="Helvetica" fontsize=10];')
     lines.append('  edge [color="#64748B" fontname="Helvetica" fontsize=9];')
     for src, dst, label in norm:

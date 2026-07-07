@@ -666,6 +666,12 @@ For display-size formulas, use `add_math()` instead.
 - ❌ Hand-rolling bullet characters (`"- item"`) instead of using `add_bullets`.
 - ❌ Passing `color=`, `linewidth=`, `figsize=` to chart helpers — the kit owns styling.
 - ❌ Passing `set` objects to `add_venn` that aren't plain Python sets.
+- ❌ **APPENDING to content.py when editing** — you must REPLACE the relevant section.
+  `content.py` defines the ENTIRE document. Each `build` call creates a fresh PDF from
+  scratch. If you add new lines without removing old ones, you get duplicates.
+- ❌ **Flowcharts with >8 nodes using `rankdir="TB"`** — they'll be too tall for the page.
+  Use `rankdir="LR"` for left-to-right layout, or simplify to <8 nodes, or split across
+  multiple flowcharts.
 
 ---
 
