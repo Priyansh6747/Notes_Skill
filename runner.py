@@ -3,13 +3,13 @@
 
 Subcommands:
     init      Scaffold a workspace/run<N>/content.py template
-    build     Compile content.py → notes.pdf (+ optional preview PNGs)
-    validate  Scan a rendered PDF for layout issues (orphan headings, overflow, etc.)
+    build     Compile content.py -> notes.pdf (+ optional preview PNGs)
+    validate  Scan a rendered PDF for layout issues
 
 Usage (from repo root):
-    python3 runner.py init --name dp_notes
-    python3 runner.py build --content workspace/run1/content.py --out workspace/run1/notes.pdf --title "DP" --preview
-    python3 runner.py validate --pdf workspace/run1/notes.pdf
+    uv run python runner.py init --name dp_notes
+    uv run python runner.py build --content workspace/run1/content.py --out workspace/run1/notes.pdf --title "DP" --preview
+    uv run python runner.py validate --pdf workspace/run1/notes.pdf
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ import argparse
 import importlib.util
 import json
 import os
-import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -45,6 +45,12 @@ def build(story, kit, STYLES):
     #     headers=["Approach", "Time", "Space"],
     #     rows=[["Naive", "O(2<super>n</super>)", "O(n)"]])
     # kit.add_divider(story)
+    # --- Graphics (v2) ---
+    # kit.add_bar_chart(story, title="Chart", categories=["A","B"], values=[1,2])
+    # kit.add_line_chart(story, series=[{"label":"L","xs":[1,2],"ys":[3,4]}])
+    # kit.add_tree(story, edges=[("root","child1"),("root","child2")])
+    # kit.add_math(story, r"\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}")
+    # kit.add_code(story, "x = 42", language="python", highlight=True, line_numbers=True)
     pass
 '''
 
@@ -107,27 +113,36 @@ def cmd_build(args: argparse.Namespace):
     subtitle = args.subtitle
     preview = args.preview
     theme = args.theme or "light"
+    no_cache = args.no_cache
 
     errors: list[str] = []
     warnings: list[str] = []
     previews: list[str] = []
+    asset_files: list[str] = []
 
     # 1. Sanity checks
     if not content_path.exists():
         errors.append(f"Content file not found: {content_path}")
         _emit({"success": False, "pdf_path": None, "pages": 0,
-               "previews": [], "warnings": [], "errors": errors})
+               "previews": [], "assets": [], "warnings": [], "errors": errors})
         return
 
     if not content_path.suffix == ".py":
         errors.append(f"Content file must be .py, got: {content_path.suffix}")
         _emit({"success": False, "pdf_path": None, "pages": 0,
-               "previews": [], "warnings": [], "errors": errors})
+               "previews": [], "assets": [], "warnings": [], "errors": errors})
         return
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    # 2. Dynamic import of content module
+    # 2. Setup assets dir
+    run_dir = out_path.parent
+    assets_dir = run_dir / "assets"
+    if no_cache and assets_dir.exists():
+        shutil.rmtree(assets_dir)
+    assets_dir.mkdir(parents=True, exist_ok=True)
+
+    # 3. Dynamic import of content module
     try:
         spec = importlib.util.spec_from_file_location("content", str(content_path))
         mod = importlib.util.module_from_spec(spec)
@@ -135,19 +150,29 @@ def cmd_build(args: argparse.Namespace):
     except Exception as e:
         errors.append(f"ImportError in content.py: {type(e).__name__}: {e}")
         _emit({"success": False, "pdf_path": None, "pages": 0,
-               "previews": [], "warnings": [], "errors": errors})
+               "previews": [], "assets": [], "warnings": [], "errors": errors})
         return
 
     if not hasattr(mod, "build") or not callable(mod.build):
         errors.append("content.py must define build(story, kit, STYLES)")
         _emit({"success": False, "pdf_path": None, "pages": 0,
-               "previews": [], "warnings": [], "errors": errors})
+               "previews": [], "assets": [], "warnings": [], "errors": errors})
         return
 
-    # 3. Run the build
+    # 4. Set matplotlib backend
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+    except Exception:
+        pass
+
+    # 5. Run the build
     try:
         import notes_kit
+        import graphics_kit
         story: list = []
+        # Set run dir so graphics_kit helpers know where to store assets
+        graphics_kit.set_run_dir(str(run_dir))
         mod.build(story, notes_kit, notes_kit.STYLES)
 
         def _content_builder(s: list):
@@ -159,10 +184,17 @@ def cmd_build(args: argparse.Namespace):
     except Exception as e:
         errors.append(f"BuildError: {type(e).__name__}: {e}")
         _emit({"success": False, "pdf_path": None, "pages": 0,
-               "previews": [], "warnings": [], "errors": errors})
+               "previews": [], "assets": [], "warnings": [], "errors": errors})
         return
 
-    # 4. Page count
+    # 6. Collect graphics warnings
+    try:
+        gfx_warns = notes_kit.get_graphics_warnings()
+        warnings.extend(gfx_warns)
+    except Exception:
+        pass
+
+    # 7. Page count
     page_count = 0
     try:
         from pypdf import PdfReader
@@ -171,7 +203,7 @@ def cmd_build(args: argparse.Namespace):
     except Exception as e:
         warnings.append(f"Could not read page count: {e}")
 
-    # 5. Preview PNGs
+    # 8. Preview PNGs
     if preview:
         try:
             from pdf2image import convert_from_path
@@ -183,11 +215,18 @@ def cmd_build(args: argparse.Namespace):
         except Exception as e:
             warnings.append(f"Preview generation failed: {e}")
 
+    # 9. Collect asset files
+    if assets_dir.exists():
+        for f in sorted(assets_dir.iterdir()):
+            if f.suffix.lower() == ".png":
+                asset_files.append(str(f.relative_to(REPO_ROOT)))
+
     _emit({
         "success": True,
         "pdf_path": str(out_path.relative_to(REPO_ROOT)),
         "pages": page_count,
         "previews": previews,
+        "assets": asset_files,
         "warnings": warnings,
         "errors": errors,
     })
@@ -233,14 +272,10 @@ def cmd_validate(args: argparse.Namespace):
                 page_num = page_idx + 1
 
                 # --- orphan_heading ---
-                # Heuristic: page whose last text block is very short (heading-like)
-                # and sits near the bottom of the page.
                 words = page.extract_words() if hasattr(page, "extract_words") else []
                 if words:
-                    # Find the Y position of the last "line" of text
                     bottom_words = [w for w in words if w.get("bottom", 0) > page.height * 0.85]
                     if bottom_words:
-                        # Check if those bottom words form a short line (likely a heading)
                         bottom_text = " ".join(w.get("text", "") for w in bottom_words)
                         if len(bottom_text) < 80 and not bottom_text.endswith((".", ",", ";", ":")):
                             issues.append({
@@ -273,15 +308,25 @@ def cmd_validate(args: argparse.Namespace):
                         })
 
                 # --- code_overflow ---
-                # Tables with dark backgrounds that extend beyond the frame
                 for table in (page.find_tables() if hasattr(page, "find_tables") else []):
-                    bbox = table.bbox  # (x0, y0, x1, y1)
+                    bbox = table.bbox
                     if bbox[2] > frame_right:
                         issues.append({
                             "kind": "code_overflow",
                             "page": page_num,
                             "severity": "error",
                             "detail": f"Table/code block extends past right margin (x1={bbox[2]:.0f}).",
+                        })
+
+                # --- image_oversized ---
+                for img in (page.images if hasattr(page, "images") else []):
+                    img_right = img.get("x1", 0)
+                    if img_right > frame_right:
+                        issues.append({
+                            "kind": "image_oversized",
+                            "page": page_num,
+                            "severity": "error",
+                            "detail": f"Image extends past right margin (x1={img_right:.0f}, frame={frame_right:.0f}).",
                         })
 
                 # --- empty_page ---
@@ -328,6 +373,8 @@ def main():
     p_build.add_argument("--subtitle", type=str, default=None, help="Document subtitle")
     p_build.add_argument("--preview", action="store_true", help="Render first 2 pages to PNG")
     p_build.add_argument("--theme", type=str, default="light", help="Theme: light | dark")
+    p_build.add_argument("--no-cache", action="store_true",
+                         help="Wipe assets/ before building (force re-render all graphics)")
 
     # validate
     p_val = sub.add_parser("validate", help="Validate a rendered PDF for layout issues")

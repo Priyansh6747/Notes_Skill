@@ -17,6 +17,7 @@ class BuildResponse(BaseModel):
     pdf_path: str | None = None
     pages: int = 0
     previews: list[str] = []
+    assets: list[str] = []
     warnings: list[str] = []
     errors: list[str] = []
 

@@ -99,20 +99,29 @@ kit.add_numbered_list(story, [
 
 ## 6. Code block (dark surface, monospace)
 
-`add_code(story, code, language=None)`
+`add_code(story, code, language=None, highlight=False, line_numbers=False, caption=None)`
 
 ```python
+# Plain (v1 default)
 kit.add_code(story, """def fib(n, memo={}):
     if n <= 1:
         return n
     if n not in memo:
         memo[n] = fib(n - 1, memo) + fib(n - 2, memo)
     return memo[n]""", language="python")
+
+# Syntax-highlighted (pygments monokai)
+kit.add_code(story, "x = 42\nprint(x)", language="python", highlight=True)
+
+# With line numbers
+kit.add_code(story, "for i in range(10):\n    print(i)",
+             language="python", highlight=True, line_numbers=True)
 ```
 - Pass raw code as a triple-quoted string. The kit **auto-escapes** `& < >`.
 - `language` optional. If given, prints a small uppercase label above the block.
-- **Watch line length** — keep lines under ~80 chars to avoid `_code_overflow` validation
-  errors. Long expressions → split with backslash continuation or temporary variable.
+- `highlight=True` enables syntax coloring (requires pygments). Default `False`.
+- `line_numbers=True` adds a line-number gutter (only with `highlight=True`).
+- **Watch line length** — keep lines under ~80 chars to avoid `_code_overflow` validation errors.
 
 ---
 
@@ -237,21 +246,316 @@ kit.add_keep_together(story,
 
 ---
 
-## 15. Render LaTeX to PNG (math extension)
+## 15. Bar chart
 
-`render_latex_to_png(expr, path, fontsize=16)` (in kit)
+`add_bar_chart(story, title=None, categories=[], series=None, values=None, xlabel=None, ylabel=None, horizontal=False, caption=None, width=None)`
 
 ```python
-kit.render_latex_to_png(r"\sum_{i=1}^{n} i = \frac{n(n+1)}{2}",
-                        "workspace/run1/sum.png")
-kit.add_image(story, "workspace/run1/sum.png", width=140)
+# Single series
+kit.add_bar_chart(story,
+    title="Time complexity",
+    categories=["Naive", "Memo", "Tabulation"],
+    values=[16, 4, 2],
+    ylabel="ms",
+    caption="Figure 1 — lower is better")
+
+# Multi-series
+kit.add_bar_chart(story,
+    title="Calls vs n",
+    categories=["n=1", "n=2", "n=3", "n=4", "n=5"],
+    series=[
+        {"label": "Naive", "values": [1, 2, 4, 8, 16]},
+        {"label": "Memo",  "values": [1, 2, 3, 4, 5]},
+    ],
+    ylabel="call count",
+    caption="Figure 2 — exponential vs linear")
 ```
-- Requires `matplotlib`. Skill lazy-imports; absent matplotlib → graceful error in JSON.
-- Use only for heavy math (integrals, matrices). For sub/super only — use `<sub>`/`<super>`.
+- Single-series: pass `values=[...]`. Multi-series: pass `series=[{"label":..., "values":...}, ...]`.
+- `horizontal=True` for horizontal bars.
+- Colors are locked to the skill palette (agent cannot override).
 
 ---
 
-## 16. Full content.py template (copy this and edit)
+## 16. Line chart
+
+`add_line_chart(story, title=None, series=[], xlabel=None, ylabel=None, markers=True, caption=None, width=None)`
+
+```python
+kit.add_line_chart(story,
+    title="Growth comparison",
+    series=[
+        {"label": "O(n^2)", "xs": [1,2,3,4,5], "ys": [1,4,9,16,25]},
+        {"label": "O(n)",   "xs": [1,2,3,4,5], "ys": [1,2,3,4,5]},
+    ],
+    xlabel="n", ylabel="operations",
+    caption="Figure 3 — quadratic vs linear")
+```
+- `markers=True` (default) places dots at data points.
+
+---
+
+## 17. Pie / Donut chart
+
+`add_pie_chart(story, title=None, labels=[], values=[], donut=False, caption=None, width=None)`
+
+```python
+kit.add_pie_chart(story,
+    title="Language distribution",
+    labels=["Python", "C++", "Other"],
+    values=[60, 30, 10],
+    caption="Figure 4")
+
+# Donut variant
+kit.add_donut_chart(story,
+    title="Language distribution",
+    labels=["Python", "C++", "Other"],
+    values=[60, 30, 10])
+```
+
+---
+
+## 18. Scatter plot
+
+`add_scatter(story, title=None, xs=[], ys=[], labels=None, xlabel=None, ylabel=None, trendline=False, caption=None, width=None)`
+
+```python
+kit.add_scatter(story,
+    title="Runtime vs input size",
+    xs=[100, 500, 1000, 5000, 10000],
+    ys=[0.1, 2.3, 9.5, 230, 950],
+    xlabel="n", ylabel="seconds",
+    trendline=True,
+    caption="Figure 5")
+```
+- `trendline=True` adds a least-squares fit line.
+
+---
+
+## 19. Histogram
+
+`add_histogram(story, title=None, data=[], bins=20, xlabel=None, ylabel=None, caption=None, width=None)`
+
+```python
+kit.add_histogram(story,
+    title="Runtime distribution",
+    data=[1.1, 1.3, 1.2, 1.5, 1.4, 1.1, 1.3, 1.2, 1.6, 1.4],
+    bins=10,
+    xlabel="seconds", ylabel="count",
+    caption="Figure 6")
+```
+
+---
+
+## 20. Box plot
+
+`add_box_plot(story, title=None, groups=None, values=None, xlabel=None, ylabel=None, caption=None, width=None)`
+
+```python
+kit.add_box_plot(story,
+    title="Runtime by algorithm",
+    groups=["Naive", "Memo", "Tab"],
+    values=[[16,18,15,17,16], [4,5,4,3,4], [2,3,2,2,3]],
+    ylabel="ms",
+    caption="Figure 7")
+```
+
+---
+
+## 21. Heatmap
+
+`add_heatmap(story, title=None, matrix=None, row_labels=None, col_labels=None, annotate=True, caption=None, width=None)`
+
+```python
+kit.add_heatmap(story,
+    title="DP table for LCS",
+    matrix=[[0,1,2,3],[1,1,2,3],[2,2,2,3]],
+    row_labels=["", "A", "B"],
+    col_labels=["", "X", "Y", "Z"],
+    caption="Figure 8")
+```
+
+---
+
+## 22. Flowchart (graphviz)
+
+`add_flowchart(story, edges, node_labels=None, rankdir="TB", caption=None, width=None)`
+
+```python
+kit.add_flowchart(story,
+    edges=[
+        ("start", "check", ""),
+        ("check", "base", "n <= 1"),
+        ("check", "recurse", "n > 1"),
+        ("base", "return", ""),
+        ("recurse", "return", ""),
+    ],
+    node_labels={
+        "start": "Input n",
+        "check": "Is n <= 1?",
+        "base": "return n",
+        "recurse": "fib(n-1)+fib(n-2)",
+        "return": "Output",
+    },
+    caption="Figure 9 — Fibonacci flowchart")
+```
+- `rankdir="TB"` (top-bottom) or `"LR"` (left-right).
+- Node labels ending with `?` become diamond shapes (decisions).
+- Requires system `dot` binary (`sudo apt install graphviz`).
+
+---
+
+## 23. Tree diagram (graphviz)
+
+`add_tree(story, edges, node_labels=None, caption=None, width=None)`
+
+```python
+kit.add_tree(story,
+    edges=[
+        ("fib(5)", "fib(4)"),
+        ("fib(5)", "fib(3)"),
+        ("fib(4)", "fib(3)"),
+        ("fib(4)", "fib(2)"),
+        ("fib(3)", "fib(2)"),
+        ("fib(3)", "fib(1)"),
+    ],
+    caption="Figure 10 — recursion tree for fib(5)")
+```
+
+---
+
+## 24. State diagram (graphviz)
+
+`add_state_diagram(story, edges, node_labels=None, initial=None, accepting=None, caption=None, width=None)`
+
+```python
+kit.add_state_diagram(story,
+    edges=[
+        ("q0", "q1", "a"),
+        ("q1", "q2", "b"),
+        ("q2", "q0", "a"),
+    ],
+    node_labels={"q0": "Idle", "q1": "Processing", "q2": "Done"},
+    initial="q0",
+    accepting=["q2"],
+    caption="Figure 11")
+```
+
+---
+
+## 25. Block diagram (graphviz)
+
+`add_block_diagram(story, edges, node_labels=None, rankdir="LR", caption=None, width=None)`
+
+```python
+kit.add_block_diagram(story,
+    edges=[("input", "parse"), ("parse", "process"), ("process", "output")],
+    node_labels={"input": "Raw Data", "parse": "Parser", "process": "Engine", "output": "Result"},
+    caption="Figure 12 — pipeline architecture")
+```
+
+---
+
+## 26. Graph (undirected, graphviz)
+
+`add_graph(story, edges, node_labels=None, layout="neato", caption=None, width=None)`
+
+```python
+kit.add_graph(story,
+    edges=[("A", "B"), ("B", "C"), ("C", "A"), ("A", "D")],
+    caption="Figure 13 — simple graph")
+```
+
+---
+
+## 27. Call graph (graphviz)
+
+`add_call_graph(story, edges, node_labels=None, caption=None, width=None)`
+
+```python
+kit.add_call_graph(story,
+    edges=[("main", "solve"), ("solve", "dfs"), ("dfs", "dfs")],
+    node_labels={"main": "main()", "solve": "solve(n)", "dfs": "dfs(u)"},
+    caption="Figure 14 — call graph")
+```
+
+---
+
+## 28. Venn diagram (matplotlib)
+
+`add_venn(story, sets=None, labels=None, caption=None, width=None)`
+
+```python
+kit.add_venn(story,
+    sets={"DP": {1,2,3,4,5}, "Greedy": {3,4,5,6,7}},
+    labels={"DP": "Dynamic Prog.", "Greedy": "Greedy"},
+    caption="Figure 15 — overlap = problems solvable both ways")
+```
+- Supports 2 or 3 sets only.
+
+---
+
+## 29. Timeline (matplotlib)
+
+`add_timeline(story, events=None, caption=None, width=None)`
+
+```python
+kit.add_timeline(story,
+    events=[
+        {"year": 1957, "label": "Bellman coins DP"},
+        {"year": 1979, "label": "Khachiyan ellipsoid"},
+        {"year": 1984, "label": "Karmarkar interior point"},
+    ],
+    caption="Figure 16 — optimization milestones")
+```
+
+---
+
+## 30. Math formula (matplotlib mathtext)
+
+`add_math(story, expr, display=True, width=None, caption=None)`
+
+```python
+# Display-size formula
+kit.add_math(story,
+    r"\sum_{i=1}^{n} i = \frac{n(n+1)}{2}",
+    caption="Figure 17 — arithmetic series")
+
+# Integral
+kit.add_math(story,
+    r"\int_0^{\infty} e^{-x^2} dx = \frac{\sqrt{\pi}}{2}")
+
+# Matrix
+kit.add_math(story,
+    r"\begin{matrix} 1 & 2 \\ 3 & 4 \end{matrix}")
+```
+- `display=True` (default) renders large and centered. `display=False` for inline-sized.
+- Uses matplotlib mathtext (NOT full LaTeX). Supports: `\frac`, `\sum`, `\int`, `\sqrt`,
+  subscripts `_i`, superscripts `^2`, greek letters, `\rightarrow`, matrices via
+  `\begin{matrix}...\end{matrix}`.
+
+---
+
+## 31. Highlighted code (pygments)
+
+`add_code(story, code, language=None, highlight=True, line_numbers=True, caption=None)`
+
+```python
+kit.add_code(story,
+    "def fib(n, memo={}):\n"
+    "    if n <= 1: return n\n"
+    "    if n not in memo:\n"
+    "        memo[n] = fib(n-1) + fib(n-2)\n"
+    "    return memo[n]",
+    language="python", highlight=True, line_numbers=True,
+    caption="Figure 18 — memoized fibonacci")
+```
+- `highlight=True` enables monokai syntax coloring. Default `False` (plain monospace).
+- `line_numbers=True` adds a line-number gutter. Default `False`.
+- Falls back to plain code if pygments is unavailable or language is unknown.
+
+---
+
+## 32. Full content.py template with graphics (copy this and edit)
 
 ```python
 from notes_kit import *
@@ -260,72 +564,81 @@ def build(story, kit, STYLES):
     kit.add_title_block(story, "TOPIC TITLE", "one-line subtitle")
 
     kit.add_heading(story, "Section 1", level=1)
-    kit.add_paragraph(story, "Intro paragraph for the section.")
+    kit.add_paragraph(story, "Intro paragraph.")
 
-    kit.add_heading(story, "Sub-section 1.1", level=2)
-    kit.add_bullets(story, [
-        "First key point",
-        "Second key point with <b>bold</b> term",
-    ])
+    kit.add_heading(story, "Diagram", level=2)
+    kit.add_tree(story,
+        edges=[("root", "child1"), ("root", "child2")],
+        caption="Figure 1")
 
-    kit.add_heading(story, "Worked example", level=2)
-    kit.add_code(story, "print('hello')", language="python")
+    kit.add_heading(story, "Chart", level=2)
+    kit.add_bar_chart(story,
+        title="Comparison",
+        categories=["A", "B", "C"],
+        values=[10, 20, 15],
+        caption="Figure 2")
 
-    kit.add_callout(story, "Define state + transition before coding.", kind="tip")
+    kit.add_heading(story, "Formula", level=2)
+    kit.add_math(story, r"E = mc^2", caption="Figure 3")
 
-    kit.add_heading(story, "Complexity", level=3)
-    kit.add_table(story,
-        headers=["Approach", "Time", "Space"],
-        rows=[
-            ["Naive", "O(2<super>n</super>)", "O(n)"],
-            ["Memo",  "O(n)", "O(n)"],
-        ])
+    kit.add_heading(story, "Code", level=2)
+    kit.add_code(story, "print('hello')", language="python",
+                 highlight=True, line_numbers=True)
 
+    kit.add_callout(story, "Key insight here.", kind="tip")
     kit.add_divider(story)
     kit.add_paragraph(story, "End of notes.")
 ```
 
 ---
 
-## 17. CLI invocation cheatsheet
+## 33. CLI invocation cheatsheet
 
 Always run from the repo root with the same CWD.
 
 ```bash
 # Scaffold a fresh run folder with content.py template
-python3 runner.py init --name dp_notes
-# → creates workspace/run1/content.py
+uv run python runner.py init --name dp_notes
+# -> creates workspace/run1/content.py
 
 # Build PDF + first-2-page PNG previews
-python3 runner.py build --content workspace/run1/content.py \
+uv run python runner.py build --content workspace/run1/content.py \
                        --out    workspace/run1/notes.pdf \
                        --title  "Dynamic Programming" \
                        --subtitle "Patterns and complexity" \
                        --preview
-# → prints BuildResponse JSON on stdout
+# -> prints BuildResponse JSON on stdout (includes assets[])
+
+# Force re-render all graphics (ignore cache)
+uv run python runner.py build --content workspace/run1/content.py \
+                       --out    workspace/run1/notes.pdf \
+                       --title  "DP" --no-cache
 
 # Validate rendered PDF (returns issues[])
-python3 runner.py validate --pdf workspace/run1/notes.pdf
-# → prints ValidateResponse JSON on stdout
+uv run python runner.py validate --pdf workspace/run1/notes.pdf
+# -> prints ValidateResponse JSON on stdout
 ```
 
 ---
 
-## 18. Common-repair recipe (what to edit for each diagnostic)
+## 34. Common-repair recipe (what to edit for each diagnostic)
 
 | Diagnostic from JSON       | Action in content.py                                       |
 |----------------------------|------------------------------------------------------------|
 | `code_overflow`            | Shorten lines in the named `add_code` block.              |
 | `orphan_heading`           | Wrap that heading + next block in `add_keep_together`.    |
 | `text_touches_margin`      | Pass `col_widths` on the offending `add_table`.           |
+| `image_oversized`          | Pass a smaller `width=` on the offending helper.          |
 | `overflow`                 | Shrink the longest paragraph or insert `add_page_break`.  |
 | `empty_page`               | Delete the trailing `add_page_break`.                     |
+| Warning: `dot missing`     | Replace diagram helper with `add_numbered_list` of edges. |
+| Warning: `chart failed`    | Check data types; rerun with `--no-cache`.                |
 | ImportError: 'add_…'       | Add missing `kit.` prefix.                                |
 | NameError: STYLES          | Add `from notes_kit import *` at top (snippet §0).        |
 
 ---
 
-## 19. Inline-tag quick math cheats
+## 35. Inline-tag quick math cheats
 
 ```python
 "<b>bold</b>"
@@ -337,12 +650,13 @@ python3 runner.py validate --pdf workspace/run1/notes.pdf
 "line1<br/>line2"
 ```
 Never paste raw Unicode super/subscripts (², ₀); they render as black boxes.
+For display-size formulas, use `add_math()` instead.
 
 ---
 
-## 20. Anti-patterns (DO NOT do these)
+## 36. Anti-patterns (DO NOT do these)
 
-- ❌ Importing `reportlab` in `content.py`.
+- ❌ Importing `reportlab`/`matplotlib`/`graphviz`/`pygments` in `content.py`.
 - ❌ Referencing `STYLES["H1"]` directly to make a heading — use `kit.add_heading`.
 - ❌ Defining your own `ParagraphStyle` to "custom" a paragraph — use a justified `add_paragraph`.
 - ❌ Putting numeric strings like `O(2^n)` with the caret inside `add_code` *only* — for body
@@ -350,8 +664,8 @@ Never paste raw Unicode super/subscripts (², ₀); they render as black boxes.
 - ❌ Calling `story.append(...)` directly — always go through an `add_*` helper.
 - ❌ Inserting `add_page_break` as the very last call.
 - ❌ Hand-rolling bullet characters (`"- item"`) instead of using `add_bullets`.
-- ❌ Splitting long code lines with literal `\\` inside string — Python auto-concat is fine,
-  but trim line length to <~80 chars.
+- ❌ Passing `color=`, `linewidth=`, `figsize=` to chart helpers — the kit owns styling.
+- ❌ Passing `set` objects to `add_venn` that aren't plain Python sets.
 
 ---
 

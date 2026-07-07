@@ -1,6 +1,6 @@
 # PDF Skill
 
-PDF notes generation skill for OpenClaw agents — produces polished, study-ready PDFs from notes-as-code.
+PDF notes generation skill for OpenClaw agents — produces polished, study-ready PDFs with charts, diagrams, math, and syntax-highlighted code from notes-as-code.
 
 ## Install
 
@@ -8,13 +8,13 @@ PDF notes generation skill for OpenClaw agents — produces polished, study-read
 uv sync
 ```
 
-`poppler-utils` is required for PDF-to-PNG previews:
+System dependencies:
 
 ```bash
-# Debian/Ubuntu
+# Required for PDF-to-PNG previews
 sudo apt install poppler-utils
-# Arch
-sudo pacman -S poppler
+# Required for diagrams (flowcharts, trees, state machines)
+sudo apt install graphviz
 ```
 
 ## Usage
@@ -23,7 +23,7 @@ sudo pacman -S poppler
 
 ```bash
 uv run python runner.py init --name dp_notes
-# → creates workspace/run1/content.py
+# -> creates workspace/run1/content.py
 ```
 
 ### Edit content.py
@@ -43,6 +43,25 @@ def build(story, kit, STYLES):
     ])
     kit.add_code(story, "dp[i] = max(dp[i-1], dp[i-2] + arr[i])", language="python")
     kit.add_callout(story, "Define state + transition before coding.", kind="tip")
+
+    # Charts
+    kit.add_bar_chart(story,
+        title="Time complexity",
+        categories=["Naive", "Memo", "Tabulation"],
+        series=[{"label": "Time", "values": [16, 4, 2]}],
+        ylabel="ms")
+
+    # Diagrams
+    kit.add_tree(story,
+        edges=[("fib(5)", "fib(4)"), ("fib(5)", "fib(3)"), ("fib(4)", "fib(3)")],
+        caption="Recursion tree")
+
+    # Math
+    kit.add_math(story, r"\sum_{i=1}^{n} i = \frac{n(n+1)}{2}")
+
+    # Highlighted code
+    kit.add_code(story, "def fib(n):\n    return n if n<=1 else fib(n-1)+fib(n-2)",
+                 language="python", highlight=True, line_numbers=True)
 ```
 
 ### Build PDF
@@ -63,10 +82,14 @@ JSON output on stdout:
   "pdf_path": "workspace/run1/notes.pdf",
   "pages": 4,
   "previews": ["workspace/run1/preview_p1.png", "workspace/run1/preview_p2.png"],
+  "assets": ["workspace/run1/assets/bar_chart_a1b2.png"],
   "warnings": [],
   "errors": []
 }
 ```
+
+Options:
+- `--no-cache` — wipe `assets/` before building (force re-render all graphics)
 
 ### Validate layout
 
@@ -74,13 +97,15 @@ JSON output on stdout:
 uv run python runner.py validate --pdf workspace/run1/notes.pdf
 ```
 
-Returns issues like orphan headings, code overflow, empty pages.
+Returns issues: orphan headings, code overflow, empty pages, oversized images.
 
 ## Architecture
 
-- `notes_kit.py` — all rendering code (design tokens, styles, helpers, footer canvas)
+- `notes_kit.py` — all rendering code (design tokens, styles, text helpers, re-exports)
+- `graphics_kit.py` — charts (matplotlib), diagrams (graphviz), math, Venn, timeline
+- `highlighting.py` — pygments syntax highlighting (monokai theme)
 - `runner.py` — CLI with `init`, `build`, `validate` subcommands
 - `func.md` — snippet library for agents (copy verbatim, edit strings only)
 - `plan.md` — full architecture, agent workflow, validation heuristics
 - `schemas/generate_spec.py` — Pydantic models for JSON contracts
-- `workspace/` — sandbox; one subdir per generation run
+- `workspace/` — sandbox; one subdir per generation run, assets cached in `assets/`

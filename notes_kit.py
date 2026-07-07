@@ -96,6 +96,20 @@ CALLOUT_COLORS: dict[str, tuple[colors.HexColor, colors.HexColor]] = {
 PAGE_SIZE = A4
 MARGIN = 20 * mm
 
+# v2 chart/diagram tokens
+CHART_PALETTE = [
+    "#2563EB",  # ACCENT  — series 1
+    "#FF8A3D",  # ACCENT_2 — series 2
+    "#059669",  # emerald — series 3
+    "#D97706",  # amber  — series 4
+    "#7C3AED",  # violet — series 5
+    "#DC2626",  # red    — series 6
+    "#0891B2",  # cyan   — series 7
+    "#475569",  # slate  — series 8
+]
+CHART_DPI = 200
+MATH_DPI = 300
+
 # ---------------------------------------------------------------------------
 # 3. Paragraph style sheet
 # ---------------------------------------------------------------------------
@@ -252,8 +266,53 @@ def add_numbered_list(story: list, items: list[str]):
     story.append(Spacer(1, 6))
 
 
-def add_code(story: list, code: str, language: str | None = None):
-    """Append a dark-background code block with optional language label."""
+def add_code(story: list, code: str, language: str | None = None,
+             highlight: bool = False, line_numbers: bool = False,
+             caption: str | None = None):
+    """Append a dark-background code block. highlight=True enables syntax coloring."""
+    if highlight:
+        try:
+            from highlighting import highlight_to_reportlab, highlight_to_table
+            code_style = ParagraphStyle(
+                "HighlightedCode", fontName=MONO_FONT, fontSize=9,
+                textColor=CODE_TEXT, leading=13,
+            )
+            line_num_style = ParagraphStyle(
+                "LineNum", fontName=MONO_FONT, fontSize=9,
+                textColor=MUTED, leading=13,
+            )
+            if line_numbers:
+                inner = highlight_to_table(code, language, code_style, line_num_style)
+            else:
+                xml = highlight_to_reportlab(code, language)
+                inner = Paragraph(xml, code_style)
+
+            wrapper = Table(
+                [[inner]],
+                colWidths=[PAGE_SIZE[0] - 2 * MARGIN],
+            )
+            wrapper.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, -1), CODE_BG),
+                ("LEFTPADDING", (0, 0), (-1, -1), 10),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+                ("TOPPADDING", (0, 0), (-1, -1), 8),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+                ("ROUNDEDCORNERS", [4, 4, 4, 4]),
+            ]))
+            if language:
+                story.append(Paragraph(language.upper(), ParagraphStyle(
+                    name="LangTagHL", fontName=BODY_FONT_BOLD, fontSize=7.5,
+                    textColor=MUTED, spaceAfter=2,
+                )))
+            story.append(wrapper)
+            story.append(Spacer(1, 8))
+            if caption:
+                story.append(Paragraph(caption, STYLES["Caption"]))
+            return
+        except Exception:
+            pass  # fall through to plain code
+
+    # Plain (v1) code block — no syntax coloring
     rows = code.strip("\n").split("\n")
     escaped = [
         ln.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
@@ -279,6 +338,8 @@ def add_code(story: list, code: str, language: str | None = None):
         )))
     story.append(table)
     story.append(Spacer(1, 8))
+    if caption:
+        story.append(Paragraph(caption, STYLES["Caption"]))
 
 
 def add_callout(story: list, text: str, kind: str = "info", title: str | None = None):
@@ -435,7 +496,26 @@ def generate_notes_pdf(
 
 
 # ---------------------------------------------------------------------------
-# 7. Export everything
+# 7. Re-export graphics + highlighting helpers
+# ---------------------------------------------------------------------------
+
+from graphics_kit import (  # noqa: E402, F401
+    add_bar_chart, add_line_chart, add_pie_chart, add_donut_chart,
+    add_scatter, add_histogram, add_box_plot, add_area_chart,
+    add_heatmap,
+    add_flowchart, add_tree, add_state_diagram, add_block_diagram,
+    add_graph, add_call_graph, add_venn, add_timeline,
+    add_math,
+    get_graphics_warnings, set_run_dir, get_run_dir,
+)
+
+# highlighting.py is imported lazily inside add_code when highlight=True
+# but we also re-export the public function for direct use
+from highlighting import highlight_to_reportlab, highlight_to_table  # noqa: E402, F401
+
+
+# ---------------------------------------------------------------------------
+# 8. Export everything
 # ---------------------------------------------------------------------------
 
 __all__ = [
@@ -443,13 +523,15 @@ __all__ = [
     "INK", "HEADING", "ACCENT", "ACCENT_2", "MUTED",
     "CODE_BG", "CODE_TEXT", "TABLE_HEAD", "ROW_ALT", "BORDER",
     "CALLOUT_COLORS", "PAGE_SIZE", "MARGIN",
+    # Chart palette
+    "CHART_PALETTE", "CHART_DPI", "MATH_DPI",
     # Font names
     "BODY_FONT", "BODY_FONT_BOLD", "MONO_FONT",
     # Styles
     "STYLES", "build_styles",
     # Canvas
     "NotesCanvas",
-    # Helpers
+    # Text helpers
     "add_title_block", "add_heading", "add_paragraph",
     "add_bullets", "add_numbered_list", "add_code",
     "add_callout", "add_table", "add_divider",
@@ -457,6 +539,19 @@ __all__ = [
     "add_image", "add_keep_together",
     # Extensions
     "render_latex_to_png",
+    # Charts (from graphics_kit)
+    "add_bar_chart", "add_line_chart", "add_pie_chart", "add_donut_chart",
+    "add_scatter", "add_histogram", "add_box_plot", "add_area_chart",
+    "add_heatmap",
+    # Diagrams (from graphics_kit)
+    "add_flowchart", "add_tree", "add_state_diagram", "add_block_diagram",
+    "add_graph", "add_call_graph", "add_venn", "add_timeline",
+    # Math (from graphics_kit)
+    "add_math",
+    # Highlighting (from highlighting)
+    "highlight_to_reportlab", "highlight_to_table",
+    # Warnings
+    "get_graphics_warnings", "set_run_dir", "get_run_dir",
     # Assembly
     "generate_notes_pdf",
 ]
