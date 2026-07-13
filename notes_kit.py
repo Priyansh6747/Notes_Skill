@@ -486,7 +486,6 @@ def generate_notes_pdf(
     )
 
     story: list = []
-    add_title_block(story, title, subtitle)
     build_content_fn(story)
 
     doc.build(
