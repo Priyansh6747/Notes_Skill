@@ -569,6 +569,80 @@ def add_area_chart(story: list, title: str | None = None,
         add_paragraph(story, f"[chart render failed: {e}]")
 
 
+def add_radar_chart(story: list, title: str | None = None,
+                    categories: list[str] | None = None,
+                    series: list[dict] | None = None,
+                    values: list[float] | None = None,
+                    fill: bool = True, alpha: float = 0.25,
+                    caption: str | None = None, width: float | None = None):
+    """Append a radar (spider) chart comparing multiple variables across axes.
+
+    Single-series via `values=`, multi-series via `series=`.
+    Each series dict: {"label": str, "values": list[float]}.
+    """
+    try:
+        plt = _setup_mpl_theme()
+        import numpy as np
+
+        categories = categories or []
+        if series is None and values is not None:
+            series = [{"label": "", "values": values}]
+        if not series:
+            _warn("add_radar_chart: no data provided")
+            return
+
+        # Coerce lengths
+        max_len = max(len(s.get("values", [])) for s in series)
+        if not categories:
+            categories = [f"V{i+1}" for i in range(max_len)]
+        min_len = min(len(categories), max_len)
+        categories = categories[:min_len]
+        for s in series:
+            vals = s.get("values", [])
+            s["values"] = (vals + [0] * max_len)[:min_len]
+
+        N = min_len
+        angles = np.linspace(0, 2 * np.pi, N, endpoint=False).tolist()
+        angles += angles[:1]  # close the polygon
+
+        fig, ax = plt.subplots(figsize=(6, 6), subplot_kw=dict(polar=True))
+        ax.set_theta_offset(np.pi / 2)
+        ax.set_theta_direction(-1)
+        ax.set_rlabel_position(30)
+
+        for i, s in enumerate(series):
+            color = _CHART_PALETTE[i % len(_CHART_PALETTE)]
+            vals = s["values"][:min_len]
+            vals_closed = vals + vals[:1]
+            ax.plot(angles, vals_closed, color=color, linewidth=2,
+                    label=s.get("label", ""))
+            if fill:
+                ax.fill(angles, vals_closed, color=color, alpha=alpha)
+
+        ax.set_xticks(angles[:-1])
+        ax.set_xticklabels(categories, fontsize=9)
+        if title:
+            ax.set_title(title, fontsize=12, fontweight="bold",
+                         color=_HEADING, y=1.08)
+        if any(s.get("label") for s in series):
+            ax.legend(loc="upper right", bbox_to_anchor=(1.3, 1.1),
+                      frameon=False, fontsize=9)
+
+        run_dir = _run_dir_from_story(story)
+        assets_dir = _ensure_assets_dir(run_dir)
+        fname = _asset_hash("radar_chart",
+                            (title, categories, str(series), fill))
+        path = str(assets_dir / fname)
+        if not os.path.isfile(path):
+            _render_chart_to_png(fig, path)
+        _embed_asset(story, path, width=width, caption=caption,
+                     default_width=_CHART_DEFAULT_W)
+    except Exception as e:
+        _warn(f"add_radar_chart failed: {e}")
+        from notes_kit import add_paragraph
+        add_paragraph(story, f"[chart render failed: {e}]")
+
+
 def add_heatmap(story: list, title: str | None = None,
                 matrix: list[list[float]] | None = None,
                 row_labels: list[str] | None = None,
@@ -1064,7 +1138,7 @@ def add_math(story: list, expr: str, display: bool = True,
 __all__ = [
     "add_bar_chart", "add_line_chart", "add_pie_chart", "add_donut_chart",
     "add_scatter", "add_histogram", "add_box_plot", "add_area_chart",
-    "add_heatmap",
+    "add_heatmap", "add_radar_chart",
     "add_flowchart", "add_tree", "add_state_diagram", "add_block_diagram",
     "add_graph", "add_call_graph", "add_venn", "add_timeline",
     "add_math",

@@ -376,7 +376,35 @@ kit.add_heatmap(story,
 
 ---
 
-## 22. Flowchart (graphviz)
+## 22. Radar chart
+
+`add_radar_chart(story, title=None, categories=[], series=None, values=None, fill=True, alpha=0.25, caption=None, width=None)`
+
+```python
+# Single series
+kit.add_radar_chart(story,
+    title="Skill proficiency",
+    categories=["Python", "Algorithms", "Databases", "Networking", "Security"],
+    values=[90, 75, 80, 60, 70],
+    caption="Figure 9 — self-assessed skills")
+
+# Multi-series comparison
+kit.add_radar_chart(story,
+    title="Language comparison",
+    categories=["Speed", "Safety", "Ecosystem", "Learning curve", "Tooling"],
+    series=[
+        {"label": "Rust",   "values": [95, 98, 60, 40, 70]},
+        {"label": "Python", "values": [40, 50, 95, 90, 90]},
+    ],
+    caption="Figure 10 — trade-off radar")
+```
+- Single-series: pass `values=[...]`. Multi-series: pass `series=[{"label":..., "values":...}, ...]`.
+- `categories` labels each axis. If omitted, auto-labeled V1, V2, …
+- `fill=True` (default) fills the polygon area. `alpha` controls fill transparency.
+
+---
+
+## 23. Flowchart (graphviz)
 
 `add_flowchart(story, edges, node_labels=None, rankdir="TB", caption=None, width=None)`
 
@@ -404,7 +432,7 @@ kit.add_flowchart(story,
 
 ---
 
-## 23. Tree diagram (graphviz)
+## 24. Tree diagram (graphviz)
 
 `add_tree(story, edges, node_labels=None, caption=None, width=None)`
 
@@ -423,7 +451,7 @@ kit.add_tree(story,
 
 ---
 
-## 24. State diagram (graphviz)
+## 25. State diagram (graphviz)
 
 `add_state_diagram(story, edges, node_labels=None, initial=None, accepting=None, caption=None, width=None)`
 
@@ -442,7 +470,7 @@ kit.add_state_diagram(story,
 
 ---
 
-## 25. Block diagram (graphviz)
+## 26. Block diagram (graphviz)
 
 `add_block_diagram(story, edges, node_labels=None, rankdir="LR", caption=None, width=None)`
 
@@ -455,7 +483,7 @@ kit.add_block_diagram(story,
 
 ---
 
-## 26. Graph (undirected, graphviz)
+## 27. Graph (undirected, graphviz)
 
 `add_graph(story, edges, node_labels=None, layout="neato", caption=None, width=None)`
 
@@ -467,7 +495,7 @@ kit.add_graph(story,
 
 ---
 
-## 27. Call graph (graphviz)
+## 28. Call graph (graphviz)
 
 `add_call_graph(story, edges, node_labels=None, caption=None, width=None)`
 
@@ -480,7 +508,7 @@ kit.add_call_graph(story,
 
 ---
 
-## 28. Venn diagram (matplotlib)
+## 29. Venn diagram (matplotlib)
 
 `add_venn(story, sets=None, labels=None, caption=None, width=None)`
 
@@ -494,7 +522,7 @@ kit.add_venn(story,
 
 ---
 
-## 29. Timeline (matplotlib)
+## 30. Timeline (matplotlib)
 
 `add_timeline(story, events=None, caption=None, width=None)`
 
@@ -510,7 +538,7 @@ kit.add_timeline(story,
 
 ---
 
-## 30. Math formula (matplotlib mathtext)
+## 31. Math formula (matplotlib mathtext)
 
 `add_math(story, expr, display=True, width=None, caption=None)`
 
@@ -535,7 +563,7 @@ kit.add_math(story,
 
 ---
 
-## 31. Highlighted code (pygments)
+## 32. Highlighted code (pygments)
 
 `add_code(story, code, language=None, highlight=True, line_numbers=True, caption=None)`
 
@@ -555,7 +583,7 @@ kit.add_code(story,
 
 ---
 
-## 32. Full content.py template with graphics (copy this and edit)
+## 33. Full content.py template with graphics (copy this and edit)
 
 ```python
 from notes_kit import *
@@ -592,7 +620,7 @@ def build(story, kit, STYLES):
 
 ---
 
-## 33. CLI invocation cheatsheet
+## 34. CLI invocation cheatsheet
 
 Always run from the repo root with the same CWD.
 
@@ -621,7 +649,7 @@ uv run python runner.py validate --pdf workspace/run1/notes.pdf
 
 ---
 
-## 34. Common-repair recipe (what to edit for each diagnostic)
+## 35. Common-repair recipe (what to edit for each diagnostic)
 
 | Diagnostic from JSON       | Action in content.py                                       |
 |----------------------------|------------------------------------------------------------|
@@ -638,7 +666,7 @@ uv run python runner.py validate --pdf workspace/run1/notes.pdf
 
 ---
 
-## 35. Inline-tag quick math cheats
+## 36. Inline-tag quick math cheats
 
 ```python
 "<b>bold</b>"
@@ -654,7 +682,7 @@ For display-size formulas, use `add_math()` instead.
 
 ---
 
-## 36. Anti-patterns (DO NOT do these)
+## 37. Anti-patterns (DO NOT do these)
 
 - ❌ Importing `reportlab`/`matplotlib`/`graphviz`/`pygments` in `content.py`.
 - ❌ Referencing `STYLES["H1"]` directly to make a heading — use `kit.add_heading`.
