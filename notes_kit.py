@@ -534,7 +534,7 @@ def generate_notes_pdf(
 from graphics_kit import (  # noqa: E402, F401
     add_bar_chart, add_line_chart, add_pie_chart, add_donut_chart,
     add_scatter, add_histogram, add_box_plot, add_area_chart,
-    add_heatmap,
+    add_heatmap, add_radar_chart,
     add_flowchart, add_tree, add_state_diagram, add_block_diagram,
     add_graph, add_call_graph, add_venn, add_timeline,
     add_math,
