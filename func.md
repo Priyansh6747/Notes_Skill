@@ -583,7 +583,50 @@ kit.add_code(story,
 
 ---
 
-## 33. Full content.py template with graphics (copy this and edit)
+## 33. File/folder tree diagram
+
+`add_file_tree(story, spec, caption=None)`
+
+```python
+kit.add_file_tree(story, {
+    "label": "C:\\", "node_type": "drive", "children": [
+        {"label": "Program Files", "node_type": "folder", "children": [
+            {"label": "...", "node_type": "ellipsis"},
+        ]},
+        {"label": "Windows", "node_type": "folder", "children": [
+            {"label": "...", "node_type": "ellipsis"},
+        ]},
+        {"label": "...", "node_type": "ellipsis"},
+    ],
+})
+
+# D:\ drive with nested folders and files
+kit.add_file_tree(story, {
+    "label": "D:\\", "node_type": "drive", "children": [
+        {"label": "Java", "node_type": "folder", "children": [
+            {"label": "beginner", "node_type": "folder", "children": [
+                {"label": "Hello.java", "node_type": "file"},
+                {"label": "Hello.class", "node_type": "file"},
+            ]},
+            {"label": "Advanced", "node_type": "folder", "children": [
+                {"label": "Pong.java", "node_type": "file"},
+                {"label": "Pong.class", "node_type": "file"},
+            ]},
+        ]},
+        {"label": "...", "node_type": "ellipsis"},
+    ],
+})
+```
+- `spec` nested dict with `node_type` (drive | folder | file | ellipsis), `label`, optional `children` list.
+- `caption` optional muted text below the diagram.
+- Tree automatically paginates — splits across pages at safe branch boundaries (never splits a node from its children mid-branch).
+- Renders drive icon (stacked bars), folder icon (tab + body rect), file icon (rect with fold lines) per node_type.
+- `"ellipsis"` nodes render as literal "..." text.
+- `label` is required for all types except `"ellipsis"`.
+
+---
+
+## 34. Full content.py template with graphics (copy this and edit)
 
 ```python
 from notes_kit import *
@@ -620,7 +663,7 @@ def build(story, kit, STYLES):
 
 ---
 
-## 34. CLI invocation cheatsheet
+## 35. CLI invocation cheatsheet
 
 Always run from the repo root with the same CWD.
 
@@ -649,7 +692,7 @@ uv run python runner.py validate --pdf workspace/run1/notes.pdf
 
 ---
 
-## 35. Common-repair recipe (what to edit for each diagnostic)
+## 36. Common-repair recipe (what to edit for each diagnostic)
 
 | Diagnostic from JSON       | Action in content.py                                       |
 |----------------------------|------------------------------------------------------------|
@@ -666,7 +709,7 @@ uv run python runner.py validate --pdf workspace/run1/notes.pdf
 
 ---
 
-## 36. Inline-tag quick math cheats
+## 37. Inline-tag quick math cheats
 
 ```python
 "<b>bold</b>"
@@ -682,7 +725,7 @@ For display-size formulas, use `add_math()` instead.
 
 ---
 
-## 37. Anti-patterns (DO NOT do these)
+## 38. Anti-patterns (DO NOT do these)
 
 - ❌ Importing `reportlab`/`matplotlib`/`graphviz`/`pygments` in `content.py`.
 - ❌ Referencing `STYLES["H1"]` directly to make a heading — use `kit.add_heading`.

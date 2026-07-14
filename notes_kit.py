@@ -441,6 +441,39 @@ def add_image(story: list, path: str, width: float | None = None, caption: str |
     story.append(Spacer(1, 8))
 
 
+def add_file_tree(story: list, spec: dict, caption: str | None = None):
+    """Append an icon-based file/folder tree diagram with auto-pagination.
+
+    spec: nested dict with node_type (drive|folder|file|ellipsis), label, children.
+    Splits across pages if the tree row count exceeds one page.
+    """
+    validation_error = validate_file_tree_spec(spec)
+    if validation_error:
+        story.append(Paragraph(validation_error, ParagraphStyle(
+            "TreeError", fontName=BODY_FONT, fontSize=9,
+            textColor=colors.HexColor("#DC2626"), leading=13,
+        )))
+        story.append(Spacer(1, 8))
+        return
+
+    available_width = PAGE_SIZE[0] - 2 * MARGIN
+    usable_height = PAGE_SIZE[1] - 2 * MARGIN - 8 * mm
+
+    from file_tree import _count_rows, split_tree_spec
+
+    total_rows = _count_rows(spec)
+    max_rows = int((usable_height - FT_VERT_PAD * 2) / FT_ROW_HEIGHT)
+    max_rows = max(max_rows, 1)
+
+    blocks = split_tree_spec(spec, max_rows) if total_rows > max_rows else [spec]
+
+    if caption:
+        story.append(Paragraph(caption, STYLES["Caption"]))
+    for block in blocks:
+        story.append(IconTreeBlock(block, width=available_width))
+    story.append(Spacer(1, 8))
+
+
 def add_keep_together(story: list, *flowable_builders: Callable[[list], None]):
     """Wrap multiple flowable builders into a KeepTogether block to prevent page splits."""
     temp: list = []
@@ -508,6 +541,14 @@ from graphics_kit import (  # noqa: E402, F401
     get_graphics_warnings, set_run_dir, get_run_dir,
 )
 
+from file_tree import (  # noqa: E402, F401
+    IconTreeBlock, validate_file_tree_spec, split_tree_spec,
+    FOLDER_FILL as FT_FOLDER_FILL, FOLDER_LINE as FT_FOLDER_LINE,
+    FILE_FILL as FT_FILE_FILL, FILE_LINE as FT_FILE_LINE,
+    DRIVE_COLOR as FT_DRIVE_COLOR,
+    ROW_HEIGHT as FT_ROW_HEIGHT, VERT_PAD as FT_VERT_PAD,
+)
+
 # highlighting.py is imported lazily inside add_code when highlight=True
 # but we also re-export the public function for direct use
 from highlighting import highlight_to_reportlab, highlight_to_table  # noqa: E402, F401
@@ -536,6 +577,9 @@ __all__ = [
     "add_callout", "add_table", "add_divider",
     "add_space", "add_page_break", "add_quote",
     "add_image", "add_keep_together",
+    # File tree
+    "add_file_tree", "IconTreeBlock",
+    "validate_file_tree_spec", "split_tree_spec",
     # Extensions
     "render_latex_to_png",
     # Charts (from graphics_kit)
