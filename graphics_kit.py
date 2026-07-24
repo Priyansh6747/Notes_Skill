@@ -1208,8 +1208,91 @@ def add_image_rasterize(story: list, path: str,
         add_paragraph(story, f"[rasterize failed: {path}] — {e}")
 
 
+def _auto_crop_to_content(img, bg: str | None = "white",
+                          threshold: int = 245, pad_frac: float = 0.02):
+    """Crop an image to the bounding box of its non-background content.
+
+    Used by rasterization helpers to trim empty page margins from PDF page
+    renders and SVG exports so the embedded image shows only the actual
+    content — figures, text, diagrams — rather than the full A4 page frame.
+
+    Args:
+        img:        PIL Image (RGB/RGBA/LA).
+        bg:         Background color as hex string ("#FFFFFF" or "white").
+                    If None, a luminance-based threshold is used instead.
+        threshold:  Pixel luminance (0-255) below which a pixel counts as
+                    "content". Pixels >= threshold are treated as background.
+                    Default 245 (very light gray = background).
+        pad_frac:   Fractional padding around the detected bounding box.
+                    0.02 = 2% of image width/height on each side.
+
+    Returns:
+        PIL Image cropped to the content area, or the original image
+        unchanged if no content was found (all-white/blank).
+    """
+    from PIL import Image as _PILImage
+    import numpy as np
+
+    if img.mode not in ("RGB", "RGBA", "L"):
+        img = img.convert("RGB")
+
+    arr = np.array(img)
+
+    # Build a boolean mask: True where pixel is NOT background
+    if img.mode == "L":
+        # Grayscale — direct luminance comparison
+        content_mask = arr < threshold
+    else:
+        # RGB/RGBA — luminance = 0.299R + 0.587G + 0.114B
+        lum = (0.299 * arr[:, :, 0] +
+               0.587 * arr[:, :, 1] +
+               0.114 * arr[:, :, 2]).astype(np.uint8)
+        content_mask = lum < threshold
+
+    # Find bounding box of content
+    rows = np.any(content_mask, axis=1)
+    cols = np.any(content_mask, axis=0)
+    if not rows.any() or not cols.any():
+        # All background — return unchanged
+        return img
+
+    rmin, rmax = np.where(rows)[0][[0, -1]]
+    cmin, cmax = np.where(cols)[0][[0, -1]]
+
+    # Add padding (proportional to image size)
+    h, w = arr.shape[:2]
+    pad_y = int(h * pad_frac)
+    pad_x = int(w * pad_frac)
+    rmin = max(0, rmin - pad_y)
+    rmax = min(h - 1, rmax + pad_y)
+    cmin = max(0, cmin - pad_x)
+    cmax = min(w - 1, cmax + pad_x)
+
+    # Don't crop if the content fills >90% of the page (likely full-page content)
+    content_h = rmax - rmin + 1
+    content_w = cmax - cmin + 1
+    if content_h > h * 0.9 and content_w > w * 0.9:
+        return img
+
+    return img.crop((cmin, rmin, cmax + 1, rmax + 1))
+
+
 def _rasterize_svg(src: str, out: str, dpi: int = 200, bg: str | None = "white"):
-    """Render an SVG to PNG. Tries cairosvg first, then system binaries."""
+    """Render an SVG to PNG, auto-cropped to content. Tries cairosvg first, then system binaries."""
+    _do_rasterize_svg(src, out, dpi=dpi, bg=bg)
+    # Auto-crop: trim empty margins around the rendered SVG content
+    try:
+        from PIL import Image as _PILImage
+        img = _PILImage.open(out)
+        cropped = _auto_crop_to_content(img, bg=bg)
+        if cropped is not img:
+            cropped.save(out, "PNG")
+    except Exception:
+        pass  # non-fatal: keep the uncropped version
+
+
+def _do_rasterize_svg(src: str, out: str, dpi: int = 200, bg: str | None = "white"):
+    """Render SVG to PNG (raw, no post-processing). Tries backends in order."""
     # 1) cairosvg (pure-ish Python, no system binary needed)
     try:
         import cairosvg  # type: ignore
@@ -1262,20 +1345,26 @@ def _rasterize_svg(src: str, out: str, dpi: int = 200, bg: str | None = "white")
 
 def _rasterize_pdf_page(src: str, out: str, page: int = 1,
                         dpi: int = 200, bg: str | None = "white"):
-    """Rasterize a single PDF page to PNG via pdf2image (needs poppler-utils)."""
+    """Rasterize a single PDF page to PNG via pdf2image (needs poppler-utils).
+
+    The rendered image is auto-cropped to the content bounding box so the
+    embedded figure shows only the actual content area, not the full page
+    margins, headers, and footers.
+    """
     from pdf2image import convert_from_path
+    from PIL import Image as _PILImage
     pages = convert_from_path(src, dpi=dpi, first_page=page,
                               last_page=page, fmt="png")
     if not pages:
         raise RuntimeError(f"pdf2image returned no pages for {src}")
     img = pages[0]
     if bg:
-        from PIL import Image
         if img.mode in ("RGBA", "LA", "P"):
             bg_rgb = _hex_to_rgb_tuple(bg) if bg.startswith("#") else (255, 255, 255)
-            new = Image.new("RGB", img.size, bg_rgb)
+            new = _PILImage.new("RGB", img.size, bg_rgb)
             new.paste(img, mask=img.split()[-1] if img.mode in ("RGBA", "LA") else None)
             img = new
+    img = _auto_crop_to_content(img, bg=bg)
     img.save(out, "PNG")
 
 
