@@ -879,4 +879,11 @@ uv run python runner.py build \
 |-------|------|-------------|
 | `chapters_rendered` | `int` | Chapters built successfully |
 | `chapters_failed` | `list[str]` | Chapter ids that failed |
+| `chapter_pages` | `dict[str, dict]` | Maps chapter id → `{"start": N, "end": M, "pages": [N,...,M]}` |
 | `warnings` | `list[str]` | Includes "Unreferenced chapter file:" warnings |
+
+### Preview PNGs
+
+- Preview PNGs are **always generated** for all pages (not just first 2)
+- Old `preview_p*.png` files are **automatically cleaned** at start of each build
+- Use `chapter_pages` to know which preview PNG corresponds to which chapter

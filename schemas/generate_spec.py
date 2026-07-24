@@ -53,6 +53,7 @@ class BookManifest(BaseModel):
 class BookBuildResponse(BuildResponse):
     chapters_rendered: int = 0
     chapters_failed: list[str] = []
+    chapter_pages: dict[str, dict] = {}
 
 
 class InitDetailedResponse(BaseModel):

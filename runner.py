@@ -229,6 +229,10 @@ def cmd_build(args: argparse.Namespace):
         shutil.rmtree(assets_dir)
     assets_dir.mkdir(parents=True, exist_ok=True)
 
+    # Clean old preview PNGs
+    for old_preview in run_dir.glob("preview_p*.png"):
+        old_preview.unlink()
+
     # 3. Dynamic import of content module
     try:
         spec = importlib.util.spec_from_file_location("content", str(content_path))
@@ -295,17 +299,16 @@ def cmd_build(args: argparse.Namespace):
     except Exception as e:
         warnings.append(f"Could not read page count: {e}")
 
-    # 8. Preview PNGs
-    if preview:
-        try:
-            from pdf2image import convert_from_path
-            pages = convert_from_path(str(out_path), dpi=120)
-            for i, page_img in enumerate(pages[:2]):
-                preview_path = out_path.parent / f"preview_p{i + 1}.png"
-                page_img.save(str(preview_path))
-                previews.append(str(preview_path.relative_to(REPO_ROOT)))
-        except Exception as e:
-            warnings.append(f"Preview generation failed: {e}")
+    # 8. Preview PNGs (always generate for all pages)
+    try:
+        from pdf2image import convert_from_path
+        pages = convert_from_path(str(out_path), dpi=120)
+        for i, page_img in enumerate(pages):
+            preview_path = out_path.parent / f"preview_p{i + 1}.png"
+            page_img.save(str(preview_path))
+            previews.append(str(preview_path.relative_to(REPO_ROOT)))
+    except Exception as e:
+        warnings.append(f"Preview generation failed: {e}")
 
     # 9. Collect asset files
     if assets_dir.exists():
@@ -414,6 +417,10 @@ def cmd_build_detailed(args: argparse.Namespace):
     if no_cache and assets_dir.exists():
         shutil.rmtree(assets_dir)
     assets_dir.mkdir(parents=True, exist_ok=True)
+
+    # Clean old preview PNGs
+    for old_preview in run_dir.glob("preview_p*.png"):
+        old_preview.unlink()
 
     # 4. Set matplotlib backend
     try:
@@ -578,17 +585,60 @@ def cmd_build_detailed(args: argparse.Namespace):
     except Exception as e:
         warnings.append(f"Could not read page count: {e}")
 
-    # 9. Preview PNGs
-    if preview:
-        try:
-            from pdf2image import convert_from_path
-            pages = convert_from_path(str(out_path), dpi=120)
-            for i, page_img in enumerate(pages[:2]):
-                preview_path = out_path.parent / f"preview_p{i + 1}.png"
-                page_img.save(str(preview_path))
-                previews.append(str(preview_path.relative_to(REPO_ROOT)))
-        except Exception as e:
-            warnings.append(f"Preview generation failed: {e}")
+    # 9. Preview PNGs + chapter page mapping
+    # Always generate previews for all pages
+    chapter_pages: dict[str, dict] = {}
+    try:
+        from pdf2image import convert_from_path
+        pages = convert_from_path(str(out_path), dpi=120)
+        for i, page_img in enumerate(pages):
+            preview_path = out_path.parent / f"preview_p{i + 1}.png"
+            page_img.save(str(preview_path))
+            previews.append(str(preview_path.relative_to(REPO_ROOT)))
+    except Exception as e:
+        warnings.append(f"Preview generation failed: {e}")
+
+    # Map chapters to page ranges by searching for chapter titles in PDF text
+    try:
+        import pdfplumber
+        with pdfplumber.open(str(out_path)) as pdf:
+            page_texts = [(i + 1, (p.extract_text() or "")) for i, p in enumerate(pdf.pages)]
+
+            # Build chapter title → page mapping
+            ch_titles = []
+            for ch in raw.get("chapters", []):
+                ch_id = ch.get("id", "")
+                ch_title = ch.get("title", "")
+                if ch_id and ch_title:
+                    ch_titles.append((ch_id, ch_title))
+
+            for idx, (ch_id, ch_title) in enumerate(ch_titles):
+                start_page = None
+                # Search for chapter title on each page
+                for page_num, text in page_texts:
+                    if ch_title in text:
+                        start_page = page_num
+                        break
+
+                if start_page is not None:
+                    # End page = next chapter's start page - 1, or last page
+                    if idx + 1 < len(ch_titles):
+                        next_title = ch_titles[idx + 1][1]
+                        end_page = len(page_texts)
+                        for page_num, text in page_texts:
+                            if page_num > start_page and next_title in text:
+                                end_page = page_num - 1
+                                break
+                    else:
+                        end_page = len(page_texts)
+
+                    chapter_pages[ch_id] = {
+                        "start": start_page,
+                        "end": end_page,
+                        "pages": list(range(start_page, end_page + 1)),
+                    }
+    except Exception as e:
+        warnings.append(f"Chapter page mapping failed: {e}")
 
     # 10. Collect asset files
     if assets_dir.exists():
@@ -606,6 +656,7 @@ def cmd_build_detailed(args: argparse.Namespace):
         "errors": errors,
         "chapters_rendered": chapters_rendered,
         "chapters_failed": chapters_failed,
+        "chapter_pages": chapter_pages,
     })
 
 
@@ -751,7 +802,8 @@ def main():
     p_build.add_argument("--out", required=True, help="Output PDF path")
     p_build.add_argument("--title", type=str, default="Notes", help="Document title")
     p_build.add_argument("--subtitle", type=str, default=None, help="Document subtitle")
-    p_build.add_argument("--preview", action="store_true", help="Render first 2 pages to PNG")
+    p_build.add_argument("--preview", action="store_true",
+                         help="(Deprecated) Previews are now always generated for all pages")
     p_build.add_argument("--theme", type=str, default="light", help="Theme: light | dark")
     p_build.add_argument("--no-cache", action="store_true",
                          help="Wipe assets/ before building (force re-render all graphics)")

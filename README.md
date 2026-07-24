@@ -81,7 +81,7 @@ JSON output on stdout:
   "success": true,
   "pdf_path": "workspace/run1/notes.pdf",
   "pages": 4,
-  "previews": ["workspace/run1/preview_p1.png", "workspace/run1/preview_p2.png"],
+  "previews": ["workspace/run1/preview_p1.png", "workspace/run1/preview_p2.png", "workspace/run1/preview_p3.png", "workspace/run1/preview_p4.png"],
   "assets": ["workspace/run1/assets/bar_chart_a1b2.png"],
   "warnings": [],
   "errors": []
@@ -90,6 +90,8 @@ JSON output on stdout:
 
 Options:
 - `--no-cache` — wipe `assets/` before building (force re-render all graphics)
+- Preview PNGs are always generated for all pages (not just first 2)
+- Old `preview_p*.png` files are automatically cleaned at start of each build
 
 ### Validate layout
 

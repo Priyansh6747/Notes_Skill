@@ -125,9 +125,19 @@ Same as `content.py` — `from notes_kit import *` + `def build(story, kit, STYL
 
 ### Response Fields
 
-Detailed mode adds two fields to BuildResponse:
+Detailed mode adds these fields to BuildResponse:
 - `chapters_rendered: int` — how many chapters built successfully
 - `chapters_failed: list[str]` — chapter ids that failed (callout placed in PDF)
+- `chapter_pages: dict[str, dict]` — maps each chapter id to its page range:
+  ```json
+  {"ch01": {"start": 1, "end": 3, "pages": [1, 2, 3]}, "ch02": {"start": 4, "end": 5, "pages": [4, 5]}}
+  ```
+
+### Preview PNGs
+
+- Preview PNGs are **always generated** for all pages (not just first 2)
+- Old `preview_p*.png` files are **automatically cleaned** at the start of each build
+- Use `chapter_pages` to know which preview PNG corresponds to which chapter
 
 ---
 
