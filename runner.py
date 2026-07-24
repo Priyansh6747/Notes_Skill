@@ -254,12 +254,15 @@ def cmd_build(args: argparse.Namespace):
         pass
 
     # 5. Run the build
+    import notes_kit
+    import graphics_kit
+    story: list = []
+    # Set run dir so graphics_kit helpers know where to store assets
+    graphics_kit.set_run_dir(str(run_dir))
+    # chdir to run_dir so relative paths (e.g. "assets/page_03.png") resolve
+    _orig_cwd = os.getcwd()
+    os.chdir(str(run_dir))
     try:
-        import notes_kit
-        import graphics_kit
-        story: list = []
-        # Set run dir so graphics_kit helpers know where to store assets
-        graphics_kit.set_run_dir(str(run_dir))
         mod.build(story, notes_kit, notes_kit.STYLES)
 
         def _content_builder(s: list):
@@ -273,6 +276,8 @@ def cmd_build(args: argparse.Namespace):
         _emit({"success": False, "pdf_path": None, "pages": 0,
                "previews": [], "assets": [], "warnings": [], "errors": errors})
         return
+    finally:
+        os.chdir(_orig_cwd)
 
     # 6. Collect graphics warnings
     try:
@@ -423,6 +428,10 @@ def cmd_build_detailed(args: argparse.Namespace):
     story: list = []
     graphics_kit.set_run_dir(str(run_dir))
 
+    # chdir to run_dir so relative paths (e.g. "assets/page_03.png") resolve
+    _orig_cwd = os.getcwd()
+    os.chdir(str(run_dir))
+
     for i, ch in enumerate(chapters):
         ch_id = ch.get("id", f"ch{str(i).zfill(2)}")
         ch_file_rel = ch.get("file", "")
@@ -550,6 +559,8 @@ def cmd_build_detailed(args: argparse.Namespace):
             "chapters_failed": chapters_failed,
         })
         return
+    finally:
+        os.chdir(_orig_cwd)
 
     # 7. Collect graphics warnings
     try:

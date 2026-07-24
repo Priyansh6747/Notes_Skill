@@ -1284,20 +1284,34 @@ def _run_subprocess(cmd: list[str], tool_name: str):
 
 
 def add_math(story: list, expr: str, display: bool = True,
-             width: float | None = None, caption: str | None = None):
-    """Append a rendered LaTeX formula as a display equation."""
+             width: float | None = None, caption: str | None = None,
+             fontsize: float | None = None):
+    """Append a rendered LaTeX formula as a display equation.
+
+    Args:
+        expr:     LaTeX expression (without $ delimiters).
+        display:  If True, render as display equation (larger, centered).
+                  If False, render inline-sized.
+        width:    Explicit drawn width in points. Auto-fit if None.
+        caption:  Optional caption below the equation.
+        fontsize: Override the rendered font size in points.
+                  Defaults: 14pt for display, 11pt for inline.
+                  Body text is 10.5pt — 14pt gives a ~1.33x ratio
+                  matching standard scientific publishing conventions.
+    """
     if not expr or not expr.strip():
         _warn("add_math: empty expression")
         return
     try:
         plt = _setup_mpl_theme()
-        fontsize = 24 if display else 12
+        if fontsize is None:
+            fontsize = 14 if display else 11
         fig = plt.figure(figsize=(0.01, 0.01))
         fig.text(0, 0, f"${expr}$", fontsize=fontsize, ha="left", va="bottom")
 
         run_dir = _run_dir_from_story(story)
         assets_dir = _ensure_assets_dir(run_dir)
-        fname = _asset_hash("math", (expr, display))
+        fname = _asset_hash("math", (expr, display, fontsize))
         path = str(assets_dir / fname)
         if not os.path.isfile(path):
             fig.savefig(path, dpi=_MATH_DPI, bbox_inches="tight", transparent=True, pad_inches=0.05)
