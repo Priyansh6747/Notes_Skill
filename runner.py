@@ -28,6 +28,28 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(REPO_ROOT))
 
+# Precompiled hex charset for kit cache filenames
+_HEX8 = set("0123456789abcdef")
+
+
+def _wipe_kit_cache(assets_dir: Path):
+    """Remove only kit-generated cached PNGs from assets/.
+
+    Kit files follow the pattern ``<helper>_<8hex>.png`` (e.g. math_a1b2c3d4.png,
+    rasterize_644f2f46.png). User-placed source images (page_09.png, diagram.svg,
+    etc.) are preserved so they survive ``--no-cache``.
+    """
+    if not assets_dir.exists():
+        return
+    for f in assets_dir.iterdir():
+        if f.suffix.lower() != ".png":
+            continue
+        stem = f.stem
+        parts = stem.rsplit("_", 1)
+        if (len(parts) == 2 and len(parts[1]) == 8
+                and all(c in _HEX8 for c in parts[1])):
+            f.unlink()
+
 CONTENT_TEMPLATE = '''\
 from notes_kit import *
 
@@ -225,8 +247,8 @@ def cmd_build(args: argparse.Namespace):
     # 2. Setup assets dir
     run_dir = out_path.parent
     assets_dir = run_dir / "assets"
-    if no_cache and assets_dir.exists():
-        shutil.rmtree(assets_dir)
+    if no_cache:
+        _wipe_kit_cache(assets_dir)
     assets_dir.mkdir(parents=True, exist_ok=True)
 
     # Clean old preview PNGs
@@ -414,8 +436,9 @@ def cmd_build_detailed(args: argparse.Namespace):
     # 3. Setup assets dir
     run_dir = out_path.parent
     assets_dir = run_dir / "assets"
-    if no_cache and assets_dir.exists():
-        shutil.rmtree(assets_dir)
+    if no_cache:
+        _wipe_kit_cache(assets_dir)
+    assets_dir.mkdir(parents=True, exist_ok=True)
     assets_dir.mkdir(parents=True, exist_ok=True)
 
     # Clean old preview PNGs

@@ -158,8 +158,8 @@ def build_styles() -> dict[str, ParagraphStyle]:
         textColor=CODE_TEXT, leading=13, backColor=None,
     ))
     styles.add(ParagraphStyle(
-        name="Caption", fontName=BODY_FONT, fontSize=8.5,
-        textColor=MUTED, leading=11, alignment=TA_CENTER, spaceBefore=2,
+        name="Caption", fontName=BODY_FONT, fontSize=10,
+        textColor=MUTED, leading=13, alignment=TA_CENTER, spaceBefore=4,
     ))
     styles.add(ParagraphStyle(
         name="CalloutTitle", fontName=BODY_FONT_BOLD, fontSize=10,
@@ -221,29 +221,95 @@ class NotesCanvas(canvas.Canvas):
 
 def add_title_block(story: list, title: str, subtitle: str | None = None):
     """Append a title block with optional subtitle and a rule."""
-    story.append(Paragraph(title, STYLES["NotesTitle"]))
+    story.append(Paragraph(_normalize_unicode_math(title), STYLES["NotesTitle"]))
     if subtitle:
-        story.append(Paragraph(subtitle, STYLES["NotesSubtitle"]))
+        story.append(Paragraph(_normalize_unicode_math(subtitle), STYLES["NotesSubtitle"]))
     story.append(HRFlowable(width="100%", thickness=1.2, color=ACCENT, spaceAfter=14))
 
 
 def add_heading(story: list, text: str, level: int = 1):
     """Append H1 / H2 / H3 heading. H1 gets a thin rule under it."""
     style = {1: "H1", 2: "H2", 3: "H3"}.get(level, "H1")
-    story.append(Paragraph(str(text), STYLES[style]))
+    story.append(Paragraph(_normalize_unicode_math(str(text)), STYLES[style]))
     if level == 1:
         story.append(HRFlowable(width="100%", thickness=0.6, color=BORDER, spaceAfter=6))
 
 
+_UNICODE_SUBS = {
+    "₀": "0", "₁": "1", "₂": "2", "₃": "3", "₄": "4",
+    "₅": "5", "₆": "6", "₇": "7", "₈": "8", "₉": "9",
+    "ₐ": "a", "₆": "6", "ₑ": "e", "ₕ": "h", "ᵢ": "i",
+    "ⱼ": "j", "ₖ": "k", "ₗ": "l", "ₘ": "m", "ₙ": "n",
+    "ₒ": "o", "ₚ": "p", "ᵣ": "r", "ₛ": "s", "ₜ": "t",
+    "ᵤ": "u", "ᵥ": "v", "ₓ": "x",
+    "₊": "+", "₋": "-", "₌": "=", "₍": "(", "₎": ")",
+}
+_UNICODE_SUPERS = {
+    "⁰": "0", "¹": "1", "²": "2", "³": "3", "⁴": "4",
+    "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9",
+    "⁺": "+", "⁻": "-", "⁼": "=", "⁽": "(", "⁾": ")",
+    "ᵃ": "a", "ᵇ": "b", "ᶜ": "c", "ᵈ": "d", "ᵉ": "e",
+    "ᶠ": "f", "ᵍ": "g", "ʰ": "h", "ⁱ": "i", "ʲ": "j",
+    "ᵏ": "k", "ˡ": "l", "ᵐ": "m", "ⁿ": "n", "ᵒ": "o",
+    "ᵖ": "p", "ʳ": "r", "ˢ": "s", "ᵗ": "t", "ᵘ": "u",
+    "ᵛ": "v", "ʷ": "w", "ˣ": "x", "ʸ": "y", "ᶻ": "z",
+}
+
+
+def _normalize_unicode_math(text: str) -> str:
+    """Replace Unicode subscript/superscript glyphs with ReportLab <sub>/<super> tags.
+
+    Base14 PDF fonts (Helvetica, Courier) lack subscript/superscript code points,
+    so characters like ₀ₕᵢ₀²² render as black squares (■). The skill convention
+    (see SKILL.md) is to use <sub>/<super> tags or add_math instead. This helper
+    auto-converts the most common ones so chapter code that slips in Unicode
+    renders correctly rather than corrupted.
+
+    Only acts on bare Unicode glyphs; XML-tagged content (<sub>, <super>) is left
+    untouched since it doesn't contain those Unicode code points.
+    """
+    if not text:
+        return text
+    out = []
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch in _UNICODE_SUBS:
+            # Greedy: collect run of subscripts into one <sub> tag
+            j = i
+            buf = []
+            while j < len(text) and text[j] in _UNICODE_SUBS:
+                buf.append(_UNICODE_SUBS[text[j]])
+                j += 1
+            out.append(f"<sub>{''.join(buf)}</sub>")
+            i = j
+        elif ch in _UNICODE_SUPERS:
+            j = i
+            buf = []
+            while j < len(text) and text[j] in _UNICODE_SUPERS:
+                buf.append(_UNICODE_SUPERS[text[j]])
+                j += 1
+            out.append(f"<super>{''.join(buf)}</super>")
+            i = j
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
 def add_paragraph(story: list, text: str):
-    """Append a justified body paragraph. Supports inline XML tags."""
-    story.append(Paragraph(str(text), STYLES["Body"]))
+    """Append a justified body paragraph. Supports inline XML tags.
+
+    Unicode subscript/superscript glyphs (₀ ² ₕ etc.) are auto-converted to
+    <sub>/<super> tags — Base14 fonts lack those code points.
+    """
+    story.append(Paragraph(_normalize_unicode_math(str(text)), STYLES["Body"]))
 
 
 def add_bullets(story: list, items: list[str], bullet_char: str = "\u2022"):
     """Append a bulleted list."""
     flowables = [
-        ListItem(Paragraph(str(item), STYLES["BulletText"]), spaceAfter=3)
+        ListItem(Paragraph(_normalize_unicode_math(str(item)), STYLES["BulletText"]), spaceAfter=3)
         for item in items
     ]
     story.append(ListFlowable(
@@ -256,7 +322,7 @@ def add_bullets(story: list, items: list[str], bullet_char: str = "\u2022"):
 def add_numbered_list(story: list, items: list[str]):
     """Append a numbered list."""
     flowables = [
-        ListItem(Paragraph(str(item), STYLES["BulletText"]), spaceAfter=3)
+        ListItem(Paragraph(_normalize_unicode_math(str(item)), STYLES["BulletText"]), spaceAfter=3)
         for item in items
     ]
     story.append(ListFlowable(
@@ -354,8 +420,8 @@ def add_callout(story: list, text: str, kind: str = "info", title: str | None = 
         "CalloutTitleColored", parent=STYLES["CalloutTitle"], textColor=border,
     )
     content = [
-        Paragraph(title, title_style),
-        Paragraph(str(text), STYLES["CalloutBody"]),
+        Paragraph(_normalize_unicode_math(title), title_style),
+        Paragraph(_normalize_unicode_math(str(text)), STYLES["CalloutBody"]),
     ]
     table = Table([[content]], colWidths=[PAGE_SIZE[0] - 2 * MARGIN])
     table.setStyle(TableStyle([
@@ -414,13 +480,40 @@ def add_page_break(story: list):
 
 def add_quote(story: list, text: str, attribution: str | None = None):
     """Append a styled blockquote, optionally with attribution."""
-    txt = text if not attribution else f'{text} <i>\u2014 {attribution}</i>'
+    txt = _normalize_unicode_math(text)
+    if attribution:
+        txt = f'{txt} <i>\u2014 {_normalize_unicode_math(attribution)}</i>'
     story.append(Paragraph(txt, STYLES["Quote"]))
+
+
+def _resolve_image_path(path: str) -> str:
+    """Resolve an image path, trying CWD then graphics_kit's run_dir for relative paths.
+
+    Agents commonly write ``kit.add_image(story, "assets/page_03.png")`` where
+    ``assets/`` lives in the current run directory. CWD may or may not be set
+    to the run dir at call time (depends on runner's chdir), so we fall back
+    to ``graphics_kit.get_run_dir()`` when the path is not found directly.
+    """
+    if os.path.isfile(path):
+        return path
+    # Try resolving relative paths against the graphics_kit run dir
+    if not os.path.isabs(path):
+        try:
+            from graphics_kit import get_run_dir
+            run_dir = get_run_dir()
+            if run_dir:
+                candidate = os.path.join(run_dir, path)
+                if os.path.isfile(candidate):
+                    return candidate
+        except Exception:
+            pass
+    return path  # original path; add_image will show the missing-image placeholder
 
 
 def add_image(story: list, path: str, width: float | None = None, caption: str | None = None):
     """Append an image with optional fixed width and caption. Graceful on missing file."""
-    if not os.path.isfile(path):
+    resolved = _resolve_image_path(path)
+    if not os.path.isfile(resolved):
         # Red-bordered placeholder for missing image
         placeholder_style = ParagraphStyle(
             "MissingImage", fontName=BODY_FONT, fontSize=9,
@@ -430,15 +523,19 @@ def add_image(story: list, path: str, width: float | None = None, caption: str |
         story.append(Spacer(1, 8))
         return
 
-    img = Image(path)
+    img = Image(resolved)
     if width:
         ratio = width / img.imageWidth
         img.drawWidth = width
         img.drawHeight = img.imageHeight * ratio
     story.append(img)
     if caption:
-        story.append(Paragraph(caption, STYLES["Caption"]))
-    story.append(Spacer(1, 8))
+        story.append(Paragraph(_normalize_unicode_math(caption), STYLES["Caption"]))
+        # Small spacer after caption - tight layout for figures/equations
+        story.append(Spacer(1, 4))
+    else:
+        # Even tighter when uncaptioned (e.g., inline math, small formulas)
+        story.append(Spacer(1, 3))
 
 
 def add_file_tree(story: list, spec: dict, caption: str | None = None):

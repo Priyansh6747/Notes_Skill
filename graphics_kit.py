@@ -1149,11 +1149,25 @@ def add_image_rasterize(story: list, path: str,
         add_paragraph(story, "[add_image_rasterize: empty path]")
         return
 
-    if not os.path.isfile(path):
+    # Resolve relative paths against run_dir if CWD-based lookup fails
+    src_path = path
+    if not os.path.isfile(src_path) and not os.path.isabs(src_path):
+        try:
+            run_dir = _current_run_dir
+            if run_dir:
+                candidate = os.path.join(run_dir, src_path)
+                if os.path.isfile(candidate):
+                    src_path = candidate
+        except Exception:
+            pass
+
+    if not os.path.isfile(src_path):
         _warn(f"add_image_rasterize: file not found: {path}")
         from notes_kit import add_image
         add_image(story, path, width=width, caption=caption)  # renders missing-image placeholder
         return
+
+    ext = os.path.splitext(src_path)[1].lower()
 
     ext = os.path.splitext(path)[1].lower()
 
@@ -1167,23 +1181,23 @@ def add_image_rasterize(story: list, path: str,
     try:
         run_dir = _run_dir_from_story(story)
         assets_dir = _ensure_assets_dir(run_dir)
-        src_mtime = os.path.getmtime(path)
-        cache_key = (str(Path(path).resolve()), int(src_mtime), ext,
+        src_mtime = os.path.getmtime(src_path)
+        cache_key = (str(Path(src_path).resolve()), int(src_mtime), ext,
                      int(page), int(dpi), bg or "")
         fname = _asset_hash("rasterize", cache_key)
         out_path = str(assets_dir / fname)
 
         if not os.path.isfile(out_path):
             if ext == ".svg":
-                _rasterize_svg(path, out_path, dpi=dpi, bg=bg)
+                _rasterize_svg(src_path, out_path, dpi=dpi, bg=bg)
             elif ext == ".pdf":
-                _rasterize_pdf_page(path, out_path, page=page, dpi=dpi, bg=bg)
+                _rasterize_pdf_page(src_path, out_path, page=page, dpi=dpi, bg=bg)
             else:
                 _warn(f"add_image_rasterize: unsupported extension '{ext}' "
                       f"(only .svg and .pdf are vector-rastered; bitmaps "
                       f"are passed through)")
                 from notes_kit import add_image
-                add_image(story, path, width=width, caption=caption)
+                add_image(story, src_path, width=width, caption=caption)
                 return
 
         _embed_asset(story, out_path, width=width, caption=caption,
@@ -1295,9 +1309,10 @@ def add_math(story: list, expr: str, display: bool = True,
         width:    Explicit drawn width in points. Auto-fit if None.
         caption:  Optional caption below the equation.
         fontsize: Override the rendered font size in points.
-                  Defaults: 14pt for display, 11pt for inline.
-                  Body text is 10.5pt — 14pt gives a ~1.33x ratio
-                  matching standard scientific publishing conventions.
+                  Defaults: 12pt for display, 10.5pt for inline.
+                  Body text is 10.5pt — 12pt gives a ~1.14x ratio
+                  matching standard scientific publishing conventions
+                  (LaTeX \\displaystyle ≈ 1.2x body).
     """
     if not expr or not expr.strip():
         _warn("add_math: empty expression")
@@ -1305,7 +1320,7 @@ def add_math(story: list, expr: str, display: bool = True,
     try:
         plt = _setup_mpl_theme()
         if fontsize is None:
-            fontsize = 14 if display else 11
+            fontsize = 12 if display else 10.5
         fig = plt.figure(figsize=(0.01, 0.01))
         fig.text(0, 0, f"${expr}$", fontsize=fontsize, ha="left", va="bottom")
 
@@ -1314,9 +1329,18 @@ def add_math(story: list, expr: str, display: bool = True,
         fname = _asset_hash("math", (expr, display, fontsize))
         path = str(assets_dir / fname)
         if not os.path.isfile(path):
-            fig.savefig(path, dpi=_MATH_DPI, bbox_inches="tight", transparent=True, pad_inches=0.05)
+            # pad_inches=0 — no whitespace padding around the formula
+            # (tighter layout; avoids the huge-gap-before-caption regression)
+            fig.savefig(path, dpi=_MATH_DPI, bbox_inches="tight",
+                        transparent=True, pad_inches=0)
         plt.close(fig)
-        _embed_asset(story, path, width=width, caption=caption)
+        # Cap default width so long display formulas don't dominate the page:
+        # display ≤ 60% of frame width, inline ≤ 40%.
+        cap = _CHART_DEFAULT_W * (0.60 if display else 0.40)
+        if width is not None and width > cap:
+            width = cap
+        _embed_asset(story, path, width=width, caption=caption,
+                     default_width=cap)
     except Exception as e:
         _warn(f"add_math failed: {e}")
         # Fallback: show expression verbatim in monospace
