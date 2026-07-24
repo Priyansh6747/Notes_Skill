@@ -537,7 +537,7 @@ from graphics_kit import (  # noqa: E402, F401
     add_heatmap, add_radar_chart,
     add_flowchart, add_tree, add_state_diagram, add_block_diagram,
     add_graph, add_call_graph, add_venn, add_timeline,
-    add_math,
+    add_math, add_image_rasterize,
     get_graphics_warnings, set_run_dir, get_run_dir,
 )
 
@@ -591,6 +591,8 @@ __all__ = [
     "add_graph", "add_call_graph", "add_venn", "add_timeline",
     # Math (from graphics_kit)
     "add_math",
+    # Rasterized external source import (SVG / PDF page -> cached PNG)
+    "add_image_rasterize",
     # Highlighting (from highlighting)
     "highlight_to_reportlab", "highlight_to_table",
     # Warnings

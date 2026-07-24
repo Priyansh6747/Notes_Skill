@@ -2,13 +2,15 @@
 """runner.py — CLI entry point for the PDF notes skill.
 
 Subcommands:
-    init      Scaffold a workspace/run<N>/content.py template
-    build     Compile content.py -> notes.pdf (+ optional preview PNGs)
+    init      Scaffold a workspace/run<N>/content.py or book.json template
+    build     Compile content.py or book.json -> notes.pdf (+ optional preview PNGs)
     validate  Scan a rendered PDF for layout issues
 
 Usage (from repo root):
     uv run python runner.py init --name dp_notes
+    uv run python runner.py init --name dp_notes --mode detailed
     uv run python runner.py build --content workspace/run1/content.py --out workspace/run1/notes.pdf --title "DP" --preview
+    uv run python runner.py build --content workspace/run1/book.json --out workspace/run1/notes.pdf --title "DP" --preview
     uv run python runner.py validate --pdf workspace/run1/notes.pdf
 """
 
@@ -49,9 +51,63 @@ def build(story, kit, STYLES):
     # kit.add_bar_chart(story, title="Chart", categories=["A","B"], values=[1,2])
     # kit.add_line_chart(story, series=[{"label":"L","xs":[1,2],"ys":[3,4]}])
     # kit.add_tree(story, edges=[("root","child1"),("root","child2")])
-    # kit.add_math(story, r"\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}")
+    # kit.add_math(story, r"\\\\sum_{i=1}^{n} i = \\\\frac{n(n+1)}{2}")
     # kit.add_code(story, "x = 42", language="python", highlight=True, line_numbers=True)
     pass
+'''
+
+BOOK_TEMPLATE = '''{
+  "title": "TOPIC TITLE",
+  "subtitle": "one-line subtitle",
+  "theme": "light",
+  "chapters": [
+    {
+      "id": "ch01",
+      "slug": "intro",
+      "title": "Introduction",
+      "subtitle": "Setting the stage",
+      "file": "chapters/ch01_intro.py",
+      "summary": "Motivation, background, and roadmap for the notes."
+    },
+    {
+      "id": "ch02",
+      "slug": "core",
+      "title": "Core Mechanics",
+      "subtitle": "The main concepts",
+      "file": "chapters/ch02_core.py",
+      "summary": "Key definitions, algorithms, and structural breakdown."
+    },
+    {
+      "id": "ch03",
+      "slug": "advanced",
+      "title": "Advanced Topics",
+      "subtitle": "Going deeper",
+      "file": "chapters/ch03_advanced.py",
+      "summary": "Edge cases, optimizations, and extensions."
+    }
+  ]
+}
+'''
+
+CHAPTER_TEMPLATE = '''\
+from notes_kit import *
+
+# Optional module-level hooks — remove or set as needed:
+# suppress_chapter_title = False   # skip auto title block for this chapter
+# chapter_title_override = None    # use this string instead of manifest title
+# starts_on_new_page = True        # page break before this chapter (ignored for ch01)
+# show_chapter_divider = False     # thin rule after the auto title block
+
+def build(story, kit, STYLES):
+    """Chapter: {chapter_title} — {chapter_summary}"""
+    kit.add_heading(story, "Section 1", level=1)
+    kit.add_paragraph(story, "Body text goes here.")
+    kit.add_bullets(story, [
+        "First key point",
+        "Second key point with <b>bold</b> term",
+    ])
+    kit.add_code(story, "print('hello')", language="python")
+    kit.add_callout(story, "Key insight for this section.", kind="tip")
 '''
 
 
@@ -91,19 +147,50 @@ def cmd_init(args: argparse.Namespace):
     run_dir = workspace / f"run{run_id}"
     run_dir.mkdir(parents=False, exist_ok=True)
 
-    content_path = run_dir / "content.py"
-    content_path.write_text(CONTENT_TEMPLATE)
+    mode = getattr(args, "mode", "single") or "single"
 
-    _emit({
-        "success": True,
-        "run_dir": str(run_dir.relative_to(REPO_ROOT)),
-        "content_path": str(content_path.relative_to(REPO_ROOT)),
-        "message": f"Scaffolded run{run_id}. Edit content.py, then run build.",
-    })
+    if mode == "detailed":
+        manifest_path = run_dir / "book.json"
+        manifest_path.write_text(BOOK_TEMPLATE)
+
+        chapters_dir = run_dir / "chapters"
+        chapters_dir.mkdir(parents=False, exist_ok=True)
+
+        manifest = json.loads(BOOK_TEMPLATE)
+        chapter_files: list[str] = []
+        for ch in manifest["chapters"]:
+            ch_path = run_dir / ch["file"]
+            ch_path.parent.mkdir(parents=True, exist_ok=True)
+            filled = CHAPTER_TEMPLATE.replace(
+                "{chapter_title}", ch.get("title", "Untitled")
+            ).replace(
+                "{chapter_summary}", ch.get("summary", "No summary")
+            )
+            ch_path.write_text(filled)
+            chapter_files.append(str(ch_path.relative_to(REPO_ROOT)))
+
+        _emit({
+            "success": True,
+            "run_dir": str(run_dir.relative_to(REPO_ROOT)),
+            "manifest_path": str(manifest_path.relative_to(REPO_ROOT)),
+            "chapters_dir": str(chapters_dir.relative_to(REPO_ROOT)),
+            "chapter_files": chapter_files,
+            "message": f"Scaffolded run{run_id} (detailed). Edit book.json and chapters/*.py, then build.",
+        })
+    else:
+        content_path = run_dir / "content.py"
+        content_path.write_text(CONTENT_TEMPLATE)
+
+        _emit({
+            "success": True,
+            "run_dir": str(run_dir.relative_to(REPO_ROOT)),
+            "content_path": str(content_path.relative_to(REPO_ROOT)),
+            "message": f"Scaffolded run{run_id}. Edit content.py, then run build.",
+        })
 
 
 # ---------------------------------------------------------------------------
-# build
+# build (single mode)
 # ---------------------------------------------------------------------------
 
 def cmd_build(args: argparse.Namespace):
@@ -229,6 +316,264 @@ def cmd_build(args: argparse.Namespace):
         "assets": asset_files,
         "warnings": warnings,
         "errors": errors,
+    })
+
+
+# ---------------------------------------------------------------------------
+# build (detailed mode — book.json manifest)
+# ---------------------------------------------------------------------------
+
+def cmd_build_detailed(args: argparse.Namespace):
+    content_path = Path(args.content).resolve()
+    out_path = Path(args.out).resolve()
+    title = args.title or "Notes"
+    subtitle = args.subtitle
+    preview = args.preview
+    theme = args.theme or "light"
+    no_cache = args.no_cache
+    only_ids = args.only
+    skip_ids = args.skip
+
+    errors: list[str] = []
+    warnings: list[str] = []
+    previews: list[str] = []
+    asset_files: list[str] = []
+    chapters_rendered = 0
+    chapters_failed: list[str] = []
+
+    # 1. Sanity checks
+    if not content_path.exists():
+        errors.append(f"Manifest file not found: {content_path}")
+        _emit({"success": False, "pdf_path": None, "pages": 0,
+               "previews": [], "assets": [], "warnings": [],
+               "errors": errors, "chapters_rendered": 0, "chapters_failed": []})
+        return
+
+    if content_path.suffix not in (".json",):
+        errors.append(f"Manifest file must be .json, got: {content_path.suffix}")
+        _emit({"success": False, "pdf_path": None, "pages": 0,
+               "previews": [], "assets": [], "warnings": [],
+               "errors": errors, "chapters_rendered": 0, "chapters_failed": []})
+        return
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    # 2. Load manifest
+    manifest_dir = content_path.parent
+    try:
+        raw = json.loads(content_path.read_text())
+    except json.JSONDecodeError as e:
+        _emit({"success": False, "pdf_path": None, "pages": 0,
+               "previews": [], "assets": [], "warnings": [],
+               "errors": [f"Invalid JSON in manifest: {e}"],
+               "chapters_rendered": 0, "chapters_failed": []})
+        return
+
+    # Validate required fields
+    if "chapters" not in raw or not isinstance(raw["chapters"], list):
+        _emit({"success": False, "pdf_path": None, "pages": 0,
+               "previews": [], "assets": [], "warnings": [],
+               "errors": ["book.json must contain a 'chapters' array"],
+               "chapters_rendered": 0, "chapters_failed": []})
+        return
+
+    manifest_title = raw.get("title", title)
+    manifest_subtitle = raw.get("subtitle", subtitle)
+    manifest_theme = raw.get("theme", theme)
+    chapters = raw["chapters"]
+
+    # CLI overrides manifest if explicitly provided
+    final_title = args.title or manifest_title or "Notes"
+    final_subtitle = args.subtitle if args.subtitle is not None else manifest_subtitle
+    final_theme = args.theme if args.theme is not None else manifest_theme
+
+    # Filter chapters by --only / --skip
+    if only_ids:
+        only_set = set(only_ids.split(","))
+        chapters = [ch for ch in chapters if ch.get("id") in only_set]
+        unknown = only_set - {ch.get("id") for ch in chapters}
+        if unknown:
+            err = f"Unknown chapter id(s) in --only: {unknown}. Known: {[c.get('id') for c in raw['chapters']]}"
+            _emit({"success": False, "pdf_path": None, "pages": 0,
+                   "previews": [], "assets": [], "warnings": [],
+                   "errors": [err], "chapters_rendered": 0, "chapters_failed": []})
+            return
+
+    if skip_ids:
+        skip_set = set(skip_ids.split(","))
+        chapters = [ch for ch in chapters if ch.get("id") not in skip_set]
+
+    # 3. Setup assets dir
+    run_dir = out_path.parent
+    assets_dir = run_dir / "assets"
+    if no_cache and assets_dir.exists():
+        shutil.rmtree(assets_dir)
+    assets_dir.mkdir(parents=True, exist_ok=True)
+
+    # 4. Set matplotlib backend
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+    except Exception:
+        pass
+
+    # 5. Chapter rendering loop
+    import notes_kit
+    import graphics_kit
+    story: list = []
+    graphics_kit.set_run_dir(str(run_dir))
+
+    for i, ch in enumerate(chapters):
+        ch_id = ch.get("id", f"ch{str(i).zfill(2)}")
+        ch_file_rel = ch.get("file", "")
+        ch_file = (manifest_dir / ch_file_rel).resolve()
+
+        # a. Verify file exists
+        if not ch_file.exists():
+            warnings.append(f"Chapter '{ch_id}': file not found: {ch_file_rel}")
+            notes_kit.add_callout(
+                story,
+                f"Chapter <b>{ch.get('title', ch_id)}</b> file not found: {ch_file_rel}",
+                kind="warning",
+            )
+            chapters_failed.append(ch_id)
+            continue
+
+        # b. Dynamic import
+        try:
+            spec = importlib.util.spec_from_file_location(
+                f"detail_{ch_id}", str(ch_file)
+            )
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+        except Exception as e:
+            warnings.append(f"Chapter '{ch_id}': import failed: {e}")
+            notes_kit.add_callout(
+                story,
+                f"Chapter <b>{ch.get('title', ch_id)}</b> failed to load: {type(e).__name__}: {e}",
+                kind="warning",
+            )
+            chapters_failed.append(ch_id)
+            continue
+
+        # c. Confirm build callable
+        if not hasattr(mod, "build") or not callable(mod.build):
+            warnings.append(f"Chapter '{ch_id}': missing build() function")
+            notes_kit.add_callout(
+                story,
+                f"Chapter <b>{ch.get('title', ch_id)}</b>: missing build(story, kit, STYLES) function.",
+                kind="warning",
+            )
+            chapters_failed.append(ch_id)
+            continue
+
+        # d. Page break before chapter (unless first chapter)
+        starts_on_new_page = getattr(mod, "starts_on_new_page", True)
+        if i > 0 and starts_on_new_page:
+            notes_kit.add_page_break(story)
+
+        # e. Auto title block
+        suppress_chapter_title = getattr(mod, "suppress_chapter_title", False)
+        if not suppress_chapter_title:
+            ch_title = getattr(mod, "chapter_title_override", None) or ch.get("title")
+            ch_subtitle = ch.get("subtitle")
+            if ch_title:
+                notes_kit.add_title_block(story, ch_title, ch_subtitle)
+
+        # f. Divider after title
+        show_chapter_divider = getattr(mod, "show_chapter_divider", False)
+        if show_chapter_divider:
+            notes_kit.add_divider(story)
+
+        # g. Call chapter's build()
+        try:
+            mod.build(story, notes_kit, notes_kit.STYLES)
+            chapters_rendered += 1
+        except Exception as e:
+            notes_kit.add_callout(
+                story,
+                f"Chapter <b>{ch.get('title', ch_id)}</b> failed to render: {type(e).__name__}: {e}",
+                kind="warning",
+            )
+            chapters_failed.append(ch_id)
+
+    # Check for unreferenced .py files in chapters/
+    chapters_dir = manifest_dir / "chapters"
+    if chapters_dir.exists():
+        referenced_files = set()
+        for ch in chapters:
+            ref = (manifest_dir / ch.get("file", "")).resolve()
+            referenced_files.add(ref)
+        for py_file in chapters_dir.rglob("*.py"):
+            if py_file.resolve() not in referenced_files:
+                warnings.append(
+                    f"Unreferenced chapter file: {py_file.relative_to(manifest_dir)}"
+                )
+
+    # 6. Generate PDF
+    try:
+        def _content_builder(s: list):
+            s.extend(story)
+
+        notes_kit.generate_notes_pdf(
+            str(out_path), final_title, final_subtitle, _content_builder,
+            theme=final_theme,
+        )
+    except Exception as e:
+        errors.append(f"BuildError: {type(e).__name__}: {e}")
+        _emit({
+            "success": False, "pdf_path": None, "pages": 0,
+            "previews": [], "assets": [], "warnings": warnings,
+            "errors": errors,
+            "chapters_rendered": chapters_rendered,
+            "chapters_failed": chapters_failed,
+        })
+        return
+
+    # 7. Collect graphics warnings
+    try:
+        gfx_warns = notes_kit.get_graphics_warnings()
+        warnings.extend(gfx_warns)
+    except Exception:
+        pass
+
+    # 8. Page count
+    page_count = 0
+    try:
+        from pypdf import PdfReader
+        reader = PdfReader(str(out_path))
+        page_count = len(reader.pages)
+    except Exception as e:
+        warnings.append(f"Could not read page count: {e}")
+
+    # 9. Preview PNGs
+    if preview:
+        try:
+            from pdf2image import convert_from_path
+            pages = convert_from_path(str(out_path), dpi=120)
+            for i, page_img in enumerate(pages[:2]):
+                preview_path = out_path.parent / f"preview_p{i + 1}.png"
+                page_img.save(str(preview_path))
+                previews.append(str(preview_path.relative_to(REPO_ROOT)))
+        except Exception as e:
+            warnings.append(f"Preview generation failed: {e}")
+
+    # 10. Collect asset files
+    if assets_dir.exists():
+        for f in sorted(assets_dir.iterdir()):
+            if f.suffix.lower() == ".png":
+                asset_files.append(str(f.relative_to(REPO_ROOT)))
+
+    _emit({
+        "success": True,
+        "pdf_path": str(out_path.relative_to(REPO_ROOT)),
+        "pages": page_count,
+        "previews": previews,
+        "assets": asset_files,
+        "warnings": warnings,
+        "errors": errors,
+        "chapters_rendered": chapters_rendered,
+        "chapters_failed": chapters_failed,
     })
 
 
@@ -362,12 +707,15 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
 
     # init
-    p_init = sub.add_parser("init", help="Scaffold a workspace/run<N>/content.py")
+    p_init = sub.add_parser("init", help="Scaffold a workspace/run<N>/content.py or book.json")
     p_init.add_argument("--name", type=str, default=None, help="Optional run name hint")
+    p_init.add_argument("--mode", type=str, default="single",
+                        choices=["single", "detailed"],
+                        help="Scaffold mode: single (content.py) or detailed (book.json + chapters/)")
 
     # build
-    p_build = sub.add_parser("build", help="Build notes.pdf from content.py")
-    p_build.add_argument("--content", required=True, help="Path to content.py")
+    p_build = sub.add_parser("build", help="Build notes.pdf from content.py or book.json")
+    p_build.add_argument("--content", required=True, help="Path to content.py or book.json")
     p_build.add_argument("--out", required=True, help="Output PDF path")
     p_build.add_argument("--title", type=str, default="Notes", help="Document title")
     p_build.add_argument("--subtitle", type=str, default=None, help="Document subtitle")
@@ -375,6 +723,10 @@ def main():
     p_build.add_argument("--theme", type=str, default="light", help="Theme: light | dark")
     p_build.add_argument("--no-cache", action="store_true",
                          help="Wipe assets/ before building (force re-render all graphics)")
+    p_build.add_argument("--only", type=str, default=None,
+                         help="Comma-separated chapter ids to render (detailed mode only)")
+    p_build.add_argument("--skip", type=str, default=None,
+                         help="Comma-separated chapter ids to exclude (detailed mode only)")
 
     # validate
     p_val = sub.add_parser("validate", help="Validate a rendered PDF for layout issues")
@@ -385,7 +737,11 @@ def main():
     if args.command == "init":
         cmd_init(args)
     elif args.command == "build":
-        cmd_build(args)
+        content_path = Path(args.content).resolve()
+        if content_path.suffix == ".json":
+            cmd_build_detailed(args)
+        else:
+            cmd_build(args)
     elif args.command == "validate":
         cmd_validate(args)
     else:

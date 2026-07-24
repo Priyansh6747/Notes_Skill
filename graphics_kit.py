@@ -1104,6 +1104,185 @@ def add_timeline(story: list, events: list[dict] | None = None,
 # ===========================================================================
 
 
+def add_image_rasterize(story: list, path: str,
+                        width: float | None = None,
+                        caption: str | None = None,
+                        page: int = 1,
+                        dpi: int = 200,
+                        bg: str | None = "white"):
+    """Embed a *non-bitmap* source by rasterizing it to a cached PNG first.
+
+    Bridges the gap that ``add_image`` alone cannot handle:
+
+    * **SVG**  → rendered via cairosvg (preferred), falling back to
+      ``rsvg-convert`` / Inkscape CLI / ImageMagick if cairosvg is missing.
+    * **PDF**  → the given page (1-indexed) is rasterized via pdf2image
+      (already a project dependency; requires poppler-utils).
+
+    Bitmaps (PNG/JPG/GIF/BMP/WEBP) are passed straight through to
+    ``add_image`` without conversion — use that helper directly if you
+    know the source is already a raster.
+
+    The rasterized PNG is written to ``assets/`` keyed by a hash of
+    ``(path, mtime, page, dpi, bg)``, so re-running build only re-rasters
+    when the source changes (``--no-cache`` wipes everything as usual).
+
+    Args:
+        path:    Source file path. SVG, PDF, or any PIL-readable bitmap.
+        width:   Target drawn width in points (auto-fit if None).
+        caption: Optional caption under the image.
+        page:    1-indexed page number — only used for PDF sources.
+        dpi:     Rasterization resolution. 200 is sharp on screen and
+                 matches the chart default. 300+ for print.
+        bg:      Background fill applied during rasterization. SVGs and
+                 PDFs are typically transparent; setting ``bg="white"``
+                 (the default) keeps them readable on light themes.
+                 Pass ``None`` to preserve transparency, or any hex color.
+
+    Degrades gracefully: on a missing source file, unsupported extension,
+    or rasterizer failure, a red placeholder paragraph is appended
+    (same contract as ``add_image``) and a warning is recorded.
+    """
+    if not path or not isinstance(path, str):
+        _warn("add_image_rasterize: empty path")
+        from notes_kit import add_paragraph
+        add_paragraph(story, "[add_image_rasterize: empty path]")
+        return
+
+    if not os.path.isfile(path):
+        _warn(f"add_image_rasterize: file not found: {path}")
+        from notes_kit import add_image
+        add_image(story, path, width=width, caption=caption)  # renders missing-image placeholder
+        return
+
+    ext = os.path.splitext(path)[1].lower()
+
+    # --- Bitmaps: pass straight through -------------------------------------
+    if ext in (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff"):
+        from notes_kit import add_image
+        add_image(story, path, width=width, caption=caption)
+        return
+
+    # --- Vector/PDF: rasterize & cache --------------------------------------
+    try:
+        run_dir = _run_dir_from_story(story)
+        assets_dir = _ensure_assets_dir(run_dir)
+        src_mtime = os.path.getmtime(path)
+        cache_key = (str(Path(path).resolve()), int(src_mtime), ext,
+                     int(page), int(dpi), bg or "")
+        fname = _asset_hash("rasterize", cache_key)
+        out_path = str(assets_dir / fname)
+
+        if not os.path.isfile(out_path):
+            if ext == ".svg":
+                _rasterize_svg(path, out_path, dpi=dpi, bg=bg)
+            elif ext == ".pdf":
+                _rasterize_pdf_page(path, out_path, page=page, dpi=dpi, bg=bg)
+            else:
+                _warn(f"add_image_rasterize: unsupported extension '{ext}' "
+                      f"(only .svg and .pdf are vector-rastered; bitmaps "
+                      f"are passed through)")
+                from notes_kit import add_image
+                add_image(story, path, width=width, caption=caption)
+                return
+
+        _embed_asset(story, out_path, width=width, caption=caption,
+                     default_width=_CHART_DEFAULT_W)
+    except Exception as e:
+        _warn(f"add_image_rasterize failed for {path}: {type(e).__name__}: {e}")
+        from notes_kit import add_paragraph
+        add_paragraph(story, f"[rasterize failed: {path}] — {e}")
+
+
+def _rasterize_svg(src: str, out: str, dpi: int = 200, bg: str | None = "white"):
+    """Render an SVG to PNG. Tries cairosvg first, then system binaries."""
+    # 1) cairosvg (pure-ish Python, no system binary needed)
+    try:
+        import cairosvg  # type: ignore
+        bg_arg = {"background_color": bg} if bg else {}
+        cairosvg.svg2png(url=src, write_to=out,
+                         output_width=0, output_height=0,
+                         scale=dpi / 96.0, **bg_arg)
+        # scale=dpi/96 converts CSS px @96dpi to higher-res pixels
+        return
+    except ImportError:
+        pass
+    except Exception:
+        # cairosvg present but failed — fall through to system binaries
+        pass
+
+    # 2) rsvg-convert (librsvg CLI)
+    if shutil.which("rsvg-convert"):
+        cmd = ["rsvg-convert", "-d", str(dpi), "-p", str(dpi)]
+        if bg:
+            cmd += ["-b", bg]
+        cmd += ["-o", out, src]
+        _run_subprocess(cmd, "rsvg-convert")
+        return
+
+    # 3) Inkscape CLI
+    if shutil.which("inkscape"):
+        cmd = ["inkscape", src,
+               f"--export-dpi={dpi}",
+               "--export-type=png",
+               f"--export-filename={out}"]
+        if bg:
+            # Inkscape flag changed across versions; best-effort
+            cmd.append(f"--export-background={bg}")
+        _run_subprocess(cmd, "inkscape")
+        return
+
+    # 4) ImageMagick convert (last resort)
+    if shutil.which("convert"):
+        cmd = ["convert", "-density", str(dpi)]
+        if bg:
+            cmd += ["-background", bg, "-flatten"]
+        cmd += [src, out]
+        _run_subprocess(cmd, "convert")
+        return
+
+    raise RuntimeError(
+        "no SVG rasterizer available (install cairosvg (`uv add cairosvg`) "
+        "or system rsvg-convert / inkscape / imagemagick)")
+
+
+def _rasterize_pdf_page(src: str, out: str, page: int = 1,
+                        dpi: int = 200, bg: str | None = "white"):
+    """Rasterize a single PDF page to PNG via pdf2image (needs poppler-utils)."""
+    from pdf2image import convert_from_path
+    pages = convert_from_path(src, dpi=dpi, first_page=page,
+                              last_page=page, fmt="png")
+    if not pages:
+        raise RuntimeError(f"pdf2image returned no pages for {src}")
+    img = pages[0]
+    if bg:
+        from PIL import Image
+        if img.mode in ("RGBA", "LA", "P"):
+            bg_rgb = _hex_to_rgb_tuple(bg) if bg.startswith("#") else (255, 255, 255)
+            new = Image.new("RGB", img.size, bg_rgb)
+            new.paste(img, mask=img.split()[-1] if img.mode in ("RGBA", "LA") else None)
+            img = new
+    img.save(out, "PNG")
+
+
+def _hex_to_rgb_tuple(color: str) -> tuple[int, int, int]:
+    color = color.lstrip("#")
+    if len(color) == 3:
+        color = "".join(c * 2 for c in color)
+    return (int(color[0:2], 16), int(color[2:4], 16), int(color[4:6], 16))
+
+
+def _run_subprocess(cmd: list[str], tool_name: str):
+    """Run a rasterization subprocess. Raises on non-zero exit."""
+    import subprocess
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"{tool_name} failed (exit {proc.returncode}): "
+            f"{proc.stderr.strip() or proc.stdout.strip()}"
+        )
+
+
 def add_math(story: list, expr: str, display: bool = True,
              width: float | None = None, caption: str | None = None):
     """Append a rendered LaTeX formula as a display equation."""
@@ -1142,5 +1321,6 @@ __all__ = [
     "add_flowchart", "add_tree", "add_state_diagram", "add_block_diagram",
     "add_graph", "add_call_graph", "add_venn", "add_timeline",
     "add_math",
+    "add_image_rasterize",
     "get_graphics_warnings", "set_run_dir", "get_run_dir",
 ]

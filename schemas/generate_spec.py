@@ -32,3 +32,32 @@ class Issue(BaseModel):
 class ValidateResponse(BaseModel):
     success: bool
     issues: list[Issue] = []
+
+
+class ChapterSpec(BaseModel):
+    id: str
+    slug: str
+    title: str | None = None
+    subtitle: str | None = None
+    file: str
+    summary: str | None = None
+
+
+class BookManifest(BaseModel):
+    title: str
+    subtitle: str | None = None
+    theme: str = "light"
+    chapters: list[ChapterSpec]
+
+
+class BookBuildResponse(BuildResponse):
+    chapters_rendered: int = 0
+    chapters_failed: list[str] = []
+
+
+class InitDetailedResponse(BaseModel):
+    success: bool
+    run_dir: str
+    manifest_path: str
+    chapters_dir: str
+    chapter_files: list[str]

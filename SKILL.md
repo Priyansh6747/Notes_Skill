@@ -1,6 +1,6 @@
 ---
 name: pdf-notes
-description: Use this skill to generate polished, study-ready PDF notes with charts, diagrams, math formulas, and syntax-highlighted code from any source material. Supports bar/line/pie/scatter charts, flowcharts, trees, state machines, Venn diagrams, timelines, LaTeX math, and highlighted code blocks. Trigger whenever the user wants clean, structured "notes" as a PDF rather than a raw document dump.
+description: Use this skill to generate polished, study-ready PDF notes with charts, diagrams, math formulas, syntax-highlighted code, and external image/PDF/SVG import from any source material. Supports bar/line/pie/scatter charts, flowcharts, trees, state machines, Venn diagrams, timelines, LaTeX math, highlighted code blocks, and rasterizing SVG diagrams or PDF pages into the notes. Trigger whenever the user wants clean, structured "notes" as a PDF rather than a raw document dump.
 license: Personal use
 ---
 
@@ -66,6 +66,106 @@ sudo apt install graphviz
 | Diagrams   | `add_flowchart` `add_tree` `add_state_diagram` `add_block_diagram` `add_graph` `add_call_graph` `add_venn` `add_timeline` | graphviz + matplotlib |
 | Math       | `add_math`                                               | matplotlib  |
 | Code       | `add_code(highlight=True, line_numbers=True)`            | pygments    |
+| Source Import | `add_image_rasterize`                                  | cairosvg / rsvg-convert / inkscape / convert (SVG); pdf2image + poppler (PDF); PIL (bitmaps) |
+
+## Detailed Mode (Chapter-Stitched Generation)
+
+For large notes, use detailed mode to avoid single-turn output limits. Instead of
+one giant `content.py`, the agent plans a Table of Contents (manifest), writes
+**one small `.py` chapter per turn**, and the runner stitches them into one PDF.
+
+### When to Use Detailed Mode
+
+- Notes expected to be **longer than ~500 lines** of helpers
+- Complex multi-section topics (math, code, charts, diagrams in one doc)
+- When per-chapter iteration speed matters (fix one chapter, rebuild fast)
+
+### Workflow
+
+```bash
+# 1. Scaffold a detailed run folder
+uv run python runner.py init --name dp_notes --mode detailed
+# -> creates workspace/runN/book.json + chapters/ch01_*.py, ch02_*.py, ch03_*.py
+
+# 2. Edit book.json (TOC/outline) — only id, slug, title, subtitle, summary, file fields
+# 3. Write each chapter file (chapters/chXX_<slug>.py) — one per turn
+# 4. Build one chapter for testing
+uv run python runner.py build \
+    --content workspace/runN/book.json \
+    --out workspace/runN/notes.pdf \
+    --title "Dynamic Programming" \
+    --only ch03 --preview
+# 5. Build all chapters (stitched)
+uv run python runner.py build \
+    --content workspace/runN/book.json \
+    --out workspace/runN/notes.pdf \
+    --preview
+# 6. Validate (unchanged)
+uv run python runner.py validate --pdf workspace/runN/notes.pdf
+```
+
+### Key Commands
+
+| Command | Purpose |
+|---------|---------|
+| `--mode detailed` | Scaffold book.json + chapters/ tree |
+| `--only ch02,ch03` | Render only listed chapter ids |
+| `--skip ch04` | Exclude listed chapter ids |
+| `--content X.json` | Auto-detected as detailed mode |
+| `--content X.py` | Auto-detected as single mode (backward compat) |
+
+### Chapter File Shape (unchanged contract)
+
+Same as `content.py` — `from notes_kit import *` + `def build(story, kit, STYLES)`. Optional hooks:
+
+- `suppress_chapter_title = False` — skip auto title block
+- `chapter_title_override = "Custom"` — override manifest title
+- `starts_on_new_page = True` — page break before this chapter
+- `show_chapter_divider = False` — thin rule after auto title
+
+### Response Fields
+
+Detailed mode adds two fields to BuildResponse:
+- `chapters_rendered: int` — how many chapters built successfully
+- `chapters_failed: list[str]` — chapter ids that failed (callout placed in PDF)
+
+---
+
+## External Image Import (SVG / PDF Pages)
+
+Use `add_image_rasterize` to embed source material that isn't already a bitmap.
+It rasterizes the source to a cached PNG in `assets/`, then embeds via `add_image`.
+
+| Source type | What happens |
+|-------------|-------------|
+| **SVG** | Rasterized via cairosvg (preferred), rsvg-convert, inkscape, or convert. |
+| **PDF** | Rasterized via pdf2image (already a project dependency; needs poppler). |
+| **Bitmap** (PNG/JPG/GIF/BMP/WEBP) | Passed straight through to `add_image` — no conversion. |
+
+```python
+# SVG diagram copied from source
+kit.add_image_rasterize(story, "assets/architecture.svg", caption="System architecture")
+
+# A page from an external PDF
+kit.add_image_rasterize(story, "source/chapter5.pdf", page=3, caption="Diagram from Ch.5", dpi=200)
+```
+
+**Key args:**
+
+| Arg | Default | Effect |
+|-----|---------|--------|
+| `page` | `1` | 1-indexed page number (PDF only) |
+| `dpi` | `200` | Rasterization resolution. 200 for screen, 300+ for print |
+| `bg` | `"white"` | Background fill. Pass `None` to preserve transparency |
+| `width` / `caption` | `None` | Same as `add_image` — auto-fit to frame if `width` is `None` |
+
+**Caching:** Rasterized PNGs are keyed by `(path, mtime, page, dpi, bg)` — re-running
+build after editing only text skips unchanged rasterizations. `--no-cache` forces
+full re-render.
+
+**Graceful degradation:** If no SVG rasterizer is found, a clear error message is
+recorded as a warning and a red placeholder paragraph is placed in the PDF — the build
+never crashes.
 
 ## Key Rules
 

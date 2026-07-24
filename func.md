@@ -747,3 +747,99 @@ For display-size formulas, use `add_math()` instead.
 ---
 
 ## End of func.md
+
+
+---
+
+## 39. Detailed notes mode
+
+### book.json schema (TOC manifest)
+
+```jsonc
+{
+  "title": "Dynamic Programming",
+  "subtitle": "From recurrence to code",
+  "theme": "light",
+  "chapters": [
+    {
+      "id": "ch01",
+      "slug": "intro",
+      "title": "Introduction",
+      "subtitle": "Why DP exists",
+      "file": "chapters/ch01_intro.py",
+      "summary": "Motivation, when to reach for DP, brute-force example."
+    }
+  ]
+}
+```
+
+- `id` — stable short key, used by `--only` / `--skip` flags.
+- `slug` — human-friendly, also used in filenames.
+- `title`/`subtitle` — auto-rendered as title block at start of each chapter (unless suppressed).
+- `file` — path relative to manifest directory.
+- `summary` — free-text planning scaffold, not rendered.
+
+### Chapter template (chapters/chXX_<slug>.py)
+
+```python
+from notes_kit import *
+
+# Optional module-level hooks:
+# suppress_chapter_title = False   # skip auto title block
+# chapter_title_override = None    # override manifest title
+# starts_on_new_page = True        # page break before (ignored for ch01)
+# show_chapter_divider = False     # thin rule after auto title
+
+def build(story, kit, STYLES):
+    """Chapter: Intro — Motivation, when to reach for DP."""
+    kit.add_heading(story, "Section 1", level=1)
+    kit.add_paragraph(story, "Body text goes here.")
+```
+
+### Three-turn build sequence example
+
+```bash
+# Turn 1: Init
+uv run python runner.py init --name dp_notes --mode detailed
+# Edit book.json with full TOC plan
+
+# Turn 2: Write chapters one at a time (each in its own turn)
+# ... write chapters/ch01_intro.py
+# ... write chapters/ch02_core.py
+# ... write chapters/ch03_advanced.py
+
+# Turn 3: Build all
+uv run python runner.py build \
+    --content workspace/run1/book.json \
+    --out workspace/run1/notes.pdf \
+    --title "Dynamic Programming" --preview
+
+# Incremental test (while writing):
+uv run python runner.py build \
+    --content workspace/run1/book.json \
+    --out workspace/run1/notes.pdf \
+    --only ch03 --preview
+```
+
+### Error recovery
+
+If a chapter fails, the PDF still builds — the failed chapter produces a visible
+callout in the document. The agent fixes only that chapter file and rebuilds.
+
+```bash
+# Check which chapters failed
+# -> chapters_failed: ["ch02"]
+
+# Fix chapters/ch02_core.py, then rebuild
+uv run python runner.py build \
+    --content workspace/run1/book.json \
+    --out workspace/run1/notes.pdf --preview
+```
+
+### Output fields (additional)
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `chapters_rendered` | `int` | Chapters built successfully |
+| `chapters_failed` | `list[str]` | Chapter ids that failed |
+| `warnings` | `list[str]` | Includes "Unreferenced chapter file:" warnings |
