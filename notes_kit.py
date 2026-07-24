@@ -563,6 +563,10 @@ __all__ = [
     "INK", "HEADING", "ACCENT", "ACCENT_2", "MUTED",
     "CODE_BG", "CODE_TEXT", "TABLE_HEAD", "ROW_ALT", "BORDER",
     "CALLOUT_COLORS", "PAGE_SIZE", "MARGIN",
+    # Units (from reportlab.lib.units)
+    "mm", "inch",
+    # Colors (from reportlab.lib.colors)
+    "colors",
     # Chart palette
     "CHART_PALETTE", "CHART_DPI", "MATH_DPI",
     # Font names

@@ -486,16 +486,37 @@ def cmd_build_detailed(args: argparse.Namespace):
             notes_kit.add_divider(story)
 
         # g. Call chapter's build()
-        try:
-            mod.build(story, notes_kit, notes_kit.STYLES)
-            chapters_rendered += 1
-        except Exception as e:
-            notes_kit.add_callout(
-                story,
-                f"Chapter <b>{ch.get('title', ch_id)}</b> failed to render: {type(e).__name__}: {e}",
-                kind="warning",
-            )
-            chapters_failed.append(ch_id)
+        MAX_CHAPTER_RETRIES = 3
+        last_err = None
+        for attempt in range(1, MAX_CHAPTER_RETRIES + 1):
+            story_before = len(story)
+            try:
+                mod.build(story, notes_kit, notes_kit.STYLES)
+                chapters_rendered += 1
+                break
+            except Exception as e:
+                # Roll back partial story so retry starts clean
+                del story[story_before:]
+                last_err = e
+                if attempt < MAX_CHAPTER_RETRIES:
+                    # Re-import module so agent file edits take effect
+                    try:
+                        spec = importlib.util.spec_from_file_location(
+                            f"detail_{ch_id}_r{attempt}", str(ch_file)
+                        )
+                        mod = importlib.util.module_from_spec(spec)
+                        spec.loader.exec_module(mod)
+                    except Exception:
+                        pass  # keep old mod if re-import fails
+                    continue
+                # Final failure — visible callout + warning
+                notes_kit.add_callout(
+                    story,
+                    f"Chapter <b>{ch.get('title', ch_id)}</b> failed after "
+                    f"{MAX_CHAPTER_RETRIES} attempts: {type(last_err).__name__}: {last_err}",
+                    kind="warning",
+                )
+                chapters_failed.append(ch_id)
 
     # Check for unreferenced .py files in chapters/
     chapters_dir = manifest_dir / "chapters"

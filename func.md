@@ -751,7 +751,44 @@ For display-size formulas, use `add_math()` instead.
 
 ---
 
-## 39. Detailed notes mode
+## 39. External image import (SVG / PDF pages)
+
+`add_image_rasterize(story, path, width=None, caption=None, page=1, dpi=200, bg="white")`
+
+Embeds an external source by rasterizing it to a cached PNG first.
+SVG → cairosvg / rsvg-convert / inkscape / convert. PDF pages → pdf2image.
+Bitmaps (PNG/JPG/GIF/BMP/WEBP) pass straight through to `add_image` — no conversion.
+
+```python
+# SVG diagram copied from source
+kit.add_image_rasterize(story, "assets/architecture.svg", caption="System architecture")
+
+# A page from an external PDF
+kit.add_image_rasterize(story, "source/chapter5.pdf", page=3, caption="Diagram from Ch.5", dpi=200)
+
+# Preserve transparency (default bg="white" adds white fill)
+kit.add_image_rasterize(story, "assets/logo.svg", bg=None, width=100*mm)
+
+# Pass bitmap through unchanged (no rasterization)
+kit.add_image_rasterize(story, "assets/photo.jpg", caption="Photo")
+```
+
+| Arg | Default | Effect |
+|-----|---------|--------|
+| `page` | `1` | 1-indexed page number (PDF only) |
+| `dpi` | `200` | Rasterization resolution. 200 for screen, 300+ for print |
+| `bg` | `"white"` | Background fill. Pass `None` to preserve transparency |
+| `width` / `caption` | `None` | Same as `add_image` — auto-fit to frame if `width` is `None` |
+
+Caching: rasterized PNGs keyed by `(path, mtime, page, dpi, bg)` — only re-rendered when
+source changes. `--no-cache` forces full re-render.
+
+Degrades gracefully: missing rasterizer → warning + red placeholder paragraph; build never crashes.
+
+
+---
+
+## 40. Detailed notes mode
 
 ### book.json schema (TOC manifest)
 
