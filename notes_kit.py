@@ -156,6 +156,7 @@ def build_styles() -> dict[str, ParagraphStyle]:
     styles.add(ParagraphStyle(
         name="Code", fontName=MONO_FONT, fontSize=9,
         textColor=CODE_TEXT, leading=13, backColor=None,
+        wordWrap="CJK", splitLongWords=True,
     ))
     styles.add(ParagraphStyle(
         name="Caption", fontName=BODY_FONT, fontSize=10,
@@ -334,23 +335,31 @@ def add_numbered_list(story: list, items: list[str]):
 
 def add_code(story: list, code: str, language: str | None = None,
              highlight: bool = False, line_numbers: bool = False,
-             caption: str | None = None):
-    """Append a dark-background code block. highlight=True enables syntax coloring."""
+             caption: str | None = None, autoformat: bool = False,
+             line_length: int = 72):
+    """Append a dark-background code block. highlight=True enables syntax coloring.
+
+    autoformat=True runs `black` over Python snippets before highlighting
+    (best-effort; unparseable/partial snippets are left unchanged).
+    """
     if highlight:
         try:
             from highlighting import highlight_to_reportlab, highlight_to_table
             code_style = ParagraphStyle(
                 "HighlightedCode", fontName=MONO_FONT, fontSize=9,
                 textColor=CODE_TEXT, leading=13,
+                wordWrap="CJK", splitLongWords=True,
             )
             line_num_style = ParagraphStyle(
                 "LineNum", fontName=MONO_FONT, fontSize=9,
                 textColor=MUTED, leading=13,
             )
             if line_numbers:
-                inner = highlight_to_table(code, language, code_style, line_num_style)
+                inner = highlight_to_table(code, language, code_style, line_num_style,
+                                            autoformat=autoformat, line_length=line_length)
             else:
-                xml = highlight_to_reportlab(code, language)
+                xml = highlight_to_reportlab(code, language,
+                                              autoformat=autoformat, line_length=line_length)
                 inner = Paragraph(xml, code_style)
 
             wrapper = Table(
@@ -379,11 +388,9 @@ def add_code(story: list, code: str, language: str | None = None,
             pass  # fall through to plain code
 
     # Plain (v1) code block — no syntax coloring
-    rows = code.strip("\n").split("\n")
-    escaped = [
-        ln.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        for ln in rows
-    ]
+    from highlighting import _escape_ws, _normalize
+    rows = _normalize(code).split("\n")
+    escaped = [_escape_ws(ln) for ln in rows]
     body = "<br/>".join(escaped) or "&nbsp;"
     table = Table(
         [[Paragraph(body, STYLES["Code"])]],

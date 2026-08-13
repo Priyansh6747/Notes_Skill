@@ -9,6 +9,7 @@ Falls back to plain escaped code if pygments is unavailable or language is unkno
 from __future__ import annotations
 
 import html as _html
+import textwrap as _textwrap
 
 # ---------------------------------------------------------------------------
 # Monokai color map (token type → hex color)
@@ -80,16 +81,52 @@ def _resolve_color(token_type: str) -> str:
     return _DEFAULT_COLOR
 
 
+def _escape_ws(text: str, tab_width: int = 4) -> str:
+    """XML-escape and make whitespace non-collapsing for ReportLab Paragraph.
+
+    Paragraph parses its input as flowed markup (like HTML): leading whitespace
+    is dropped and internal runs of spaces collapse to one. Escaping every
+    space to `&nbsp;` after tab-expansion keeps indentation and alignment intact.
+    """
+    text = text.expandtabs(tab_width)
+    return _html.escape(text).replace(" ", "&nbsp;")
+
+
+def _normalize(code: str, tab_width: int = 4) -> str:
+    """Expand tabs and dedent common leading indentation, once, up front."""
+    return _textwrap.dedent(code.expandtabs(tab_width)).strip("\n")
+
+
+def _autoformat(code: str, language: str | None, line_length: int = 72) -> str:
+    """Best-effort black formatting. Returns code unchanged on any failure."""
+    if (language or "").lower() not in ("python", "py", "python3"):
+        return code
+    try:
+        import black
+    except ImportError:
+        return code
+    try:
+        return black.format_str(code, mode=black.Mode(line_length=line_length))
+    except Exception:
+        # syntax errors, partial snippets, non-parseable fragments
+        return code
+
+
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
 
-def highlight_to_reportlab(code: str, language: str | None = None) -> str:
+def highlight_to_reportlab(code: str, language: str | None = None,
+                            autoformat: bool = False, line_length: int = 72) -> str:
     """Highlight `code` and return ReportLab-XML string for a Paragraph.
 
     Returns a string of `<font color="...">token</font>` sequences joined with
     `<br/>` per line. Caller wraps in `Paragraph(xml, style)`.
     """
+    if autoformat:
+        code = _autoformat(code, language, line_length)
+    code = _normalize(code)
+
     try:
         from pygments import lex
         from pygments.lexers import get_lexer_by_name, guess_lexer
@@ -99,7 +136,7 @@ def highlight_to_reportlab(code: str, language: str | None = None) -> str:
 
     if language:
         try:
-            lexer = get_lexer_by_name(language, stripall=True)
+            lexer = get_lexer_by_name(language, stripnl=False, stripall=False)
         except ClassNotFound:
             return _fallback_xml(code)
     else:
@@ -120,7 +157,7 @@ def highlight_to_reportlab(code: str, language: str | None = None) -> str:
                 current_line = []
             if part:
                 color = _resolve_color(ttype)
-                escaped = _html.escape(part)
+                escaped = _escape_ws(part)
                 current_line.append(f'<font color="{color}">{escaped}</font>')
 
     if current_line:
@@ -130,7 +167,8 @@ def highlight_to_reportlab(code: str, language: str | None = None) -> str:
 
 
 def highlight_to_table(code: str, language: str | None = None,
-                       code_style=None, line_num_style=None) -> "Table":
+                       code_style=None, line_num_style=None,
+                       autoformat: bool = False, line_length: int = 72) -> "Table":
     """Return a ReportLab Table with line numbers on the left and highlighted code on the right.
 
     Used by `add_code(highlight=True, line_numbers=True)`.
@@ -139,13 +177,16 @@ def highlight_to_table(code: str, language: str | None = None,
     from reportlab.lib import colors
     from reportlab.lib.units import mm
 
-    raw_lines = code.strip("\n").split("\n")
+    if autoformat:
+        code = _autoformat(code, language, line_length)
+    code = _normalize(code)
+
     highlighted_xml = highlight_to_reportlab(code, language)
     highlighted_lines = highlighted_xml.split("<br/>")
 
     # Build table data: [line_num, code]
     data = []
-    for i, (num, line_xml) in enumerate(zip(range(1, len(raw_lines) + 1), highlighted_lines)):
+    for num, line_xml in enumerate(highlighted_lines, 1):
         data.append([
             Paragraph(str(num), line_num_style),
             Paragraph(line_xml, code_style),
@@ -160,6 +201,7 @@ def highlight_to_table(code: str, language: str | None = None,
         ("TOPPADDING", (0, 0), (-1, -1), 1),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("ALIGN", (0, 0), (0, -1), "RIGHT"),
     ]))
     return table
 
@@ -167,8 +209,8 @@ def highlight_to_table(code: str, language: str | None = None,
 def _fallback_xml(code: str) -> str:
     """Plain escaped XML — same as v1 add_code, no highlighting."""
     lines = code.strip("\n").split("\n")
-    escaped = [_html.escape(ln) for ln in lines]
+    escaped = [_escape_ws(ln) for ln in lines]
     return "<br/>".join(escaped) or "&nbsp;"
 
 
-__all__ = ["highlight_to_reportlab", "highlight_to_table"]
+__all__ = ["highlight_to_reportlab", "highlight_to_table", "_escape_ws"]
